@@ -160,14 +160,101 @@ function calcBmi(){
 }
 calcBmi();
 
+function populateFormFields(p){
+  if (!p) return;
+  if (p.cohort_key) cohort_key.value = p.cohort_key;
+  p_id.value = p.patient_id || "PT-AI-001";
+  age.value = p.age ?? 64;
+  sex.value = p.sex || "M";
+  height_cm.value = p.height_cm ?? 172;
+  weight_kg.value = p.weight_kg ?? 82;
+  calcBmi();
+  systolic.value = p.systolic ?? 145;
+  diastolic.value = p.diastolic ?? 90;
+  egfr.value = p.egfr ?? 58;
+  creatinine.value = p.creatinine ?? 1.3;
+  alt.value = p.alt ?? 28;
+  ast.value = p.ast ?? 26;
+  hba1c.value = p.hba1c ?? 6.1;
+  blood_glucose.value = p.blood_glucose ?? 110;
+  comorbidities.value = (p.comorbidities || []).join(", ");
+  allergies.value = (p.allergies || []).join(", ");
+  cyp2d6.value = p.cyp2d6_genotype || "*1/*1";
+  cyp2c19.value = p.cyp2c19_genotype || "*1/*1";
+  previous_diseases.value = (p.previous_diseases || []).join(", ");
+  previous_adrs.value = (p.previous_adrs || []).join(", ");
+  clinical_history.value = p.clinical_history || "";
+  const medsSet = new Set((p.current_medications || []).map(x => String(x).toLowerCase()));
+  Array.from(current_medications.options).forEach(opt => { opt.selected = medsSet.has(opt.value.toLowerCase()); });
+}
+
+function renderSingleResult(data){
+  if (!data || !data.recommendations || !data.recommendations.length) return;
+  const rec = data.recommendations[0];
+  const dis = data.disease_prediction;
+  const scr = data.screening || {};
+  resultCard.innerHTML = `
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <span class="badge bg-primary">${rec.drug_name.toUpperCase()}</span>
+      <span class="badge bg-${rec.safety_status==='escalated'?'danger':'success'}">${rec.safety_status.toUpperCase()}</span>
+    </div>
+    <div class="fs-4 fw-bold">${rec.recommended_dose} ${rec.dose_unit}</div>
+    <div class="small text-muted mb-2">95% CI: ${JSON.stringify(rec.dose_confidence_interval)} | ADR: <strong>${(rec.adr_probability*100).toFixed(1)}% (${rec.adr_class})</strong></div>
+    ${dis ? `<div class="alert alert-info py-2 small"><strong>ML Disease Class:</strong> ${dis.predicted_disease} (${(dis.confidence*100).toFixed(1)}%)${dis.warning ? '<br><span class="text-danger">'+dis.warning+'</span>' : ''}</div>` : ''}
+    ${(scr.all_warnings && scr.all_warnings.length) ? `<div class="alert alert-danger py-2 small"><strong>Safety Warnings:</strong><ul class="mb-0 ps-3">${scr.all_warnings.map(w=>`<li>${w}</li>`).join("")}</ul></div>` : ''}
+    <div class="row g-2 my-2">
+      <div class="col-12"><div class="border rounded p-2"><div class="small fw-bold mb-1">SHAP Feature Attributions</div><canvas id="predShapChart" height="150"></canvas></div></div>
+      <div class="col-12"><div class="border rounded p-2"><div class="small fw-bold mb-1">Dose vs Guideline Range &amp; ADR Risk</div><canvas id="predDoseChart" height="110"></canvas></div></div>
+    </div>
+    <div class="d-flex gap-2 mt-2">
+      <a class="btn btn-sm btn-outline-primary" href="/api/recommendations/${rec.id}/download?format=pdf">PDF Report</a>
+      <a class="btn btn-sm btn-outline-secondary" href="/api/recommendations/${rec.id}/download?format=csv">CSV</a>
+      <button class="btn btn-sm btn-outline-success" type="button" onclick="genAiSummary('prediction', window._lastPredData)"><i class="bi bi-stars me-1"></i>Generate with AI</button>
+    </div>
+    <div id="aiPredBox" class="mt-2 small" style="white-space:pre-wrap;"></div>`;
+  window._lastPredData = { recommendation: rec, disease: dis, screening: scr };
+
+  const tf = rec.shap_values?.top_features || [];
+  if (tf.length) {
+    new Chart(document.getElementById("predShapChart"), {
+      type: "bar",
+      data: {
+        labels: tf.map(f => f.feature),
+        datasets: [{ label: "SHAP Impact", data: tf.map(f => f.shap), backgroundColor: tf.map(f => f.shap >= 0 ? "#2563eb" : "#dc2626") }]
+      },
+      options: { indexAxis: "y", plugins: { legend: { display: false } } }
+    });
+  }
+  const dr = rec.dose_range || [0, rec.recommended_dose * 1.5];
+  new Chart(document.getElementById("predDoseChart"), {
+    type: "bar",
+    data: {
+      labels: ["Min Guide (mg)", "Predicted Dose (mg)", "Max Guide (mg)", "ADR Risk (%)"],
+      datasets: [{
+        data: [dr[0] ?? 0, rec.recommended_dose, dr[1] ?? 0, Number((rec.adr_probability * 100).toFixed(1))],
+        backgroundColor: ["#64748b", "#2563eb", "#0f766e", rec.adr_class === "high" ? "#dc2626" : "#f59e0b"]
+      }]
+    },
+    options: { plugins: { legend: { display: false } } }
+  });
+}
+
 const pForm = document.getElementById("predictForm");
 if (pForm) {
+  try {
+    const saved = JSON.parse(localStorage.getItem("medidose_last_single_pred") || "null");
+    if (saved && saved.data) {
+      if (saved.patient) populateFormFields(saved.patient);
+      renderSingleResult(saved.data);
+    }
+  } catch (_) {}
+
   pForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const meds = Array.from(current_medications.selectedOptions).map(o => o.value);
     const splitCsv = v => v.split(",").map(s => s.trim()).filter(Boolean);
     const patient = {
-      patient_id: p_id.value, age: +age.value, sex: sex.value,
+      patient_id: p_id.value, cohort_key: cohort_key.value, age: +age.value, sex: sex.value,
       height_cm: +height_cm.value, weight_kg: +weight_kg.value, bmi: +bmi.value,
       systolic: +systolic.value, diastolic: +diastolic.value,
       egfr: +egfr.value, creatinine: +creatinine.value, alt: +alt.value, ast: +ast.value,
@@ -185,75 +272,17 @@ if (pForm) {
       body: JSON.stringify({ cohort_key: cohort_key.value, patient })
     });
     if (!r.success) { showToast(r.message || "Prediction failed", "danger"); return; }
-    const rec = r.data.recommendations[0];
-    const dis = r.data.disease_prediction;
-    const scr = r.data.screening || {};
-    resultCard.innerHTML = `
-      <div class="d-flex justify-content-between align-items-center mb-2">
-        <span class="badge bg-primary">${rec.drug_name.toUpperCase()}</span>
-        <span class="badge bg-${rec.safety_status==='escalated'?'danger':'success'}">${rec.safety_status.toUpperCase()}</span>
-      </div>
-      <div class="fs-4 fw-bold">${rec.recommended_dose} ${rec.dose_unit}</div>
-      <div class="small text-muted mb-2">95% CI: ${JSON.stringify(rec.dose_confidence_interval)} | ADR: <strong>${(rec.adr_probability*100).toFixed(1)}% (${rec.adr_class})</strong></div>
-      ${dis ? `<div class="alert alert-info py-2 small"><strong>ML Disease Class:</strong> ${dis.predicted_disease} (${(dis.confidence*100).toFixed(1)}%)${dis.warning ? '<br><span class="text-danger">'+dis.warning+'</span>' : ''}</div>` : ''}
-      ${(scr.all_warnings && scr.all_warnings.length) ? `<div class="alert alert-danger py-2 small"><strong>Safety Warnings:</strong><ul class="mb-0 ps-3">${scr.all_warnings.map(w=>`<li>${w}</li>`).join("")}</ul></div>` : ''}
-      <div class="row g-2 my-2">
-        <div class="col-12"><div class="border rounded p-2"><div class="small fw-bold mb-1">SHAP Feature Attributions</div><canvas id="predShapChart" height="150"></canvas></div></div>
-        <div class="col-12"><div class="border rounded p-2"><div class="small fw-bold mb-1">Dose vs Guideline Range &amp; ADR Risk</div><canvas id="predDoseChart" height="110"></canvas></div></div>
-      </div>
-      <div class="d-flex gap-2 mt-2">
-        <a class="btn btn-sm btn-outline-primary" href="/api/recommendations/${rec.id}/download?format=pdf">PDF Report</a>
-        <a class="btn btn-sm btn-outline-secondary" href="/api/recommendations/${rec.id}/download?format=csv">CSV</a>
-        <button class="btn btn-sm btn-outline-success" type="button" onclick="genAiSummary('prediction', window._lastPredData)"><i class="bi bi-stars me-1"></i>Generate with AI</button>
-      </div>
-      <div id="aiPredBox" class="mt-2 small" style="white-space:pre-wrap;"></div>`;
-    window._lastPredData = { recommendation: rec, disease: dis, screening: scr };
-
-    const tf = rec.shap_values?.top_features || [];
-    if (tf.length) {
-      new Chart(document.getElementById("predShapChart"), {
-        type: "bar",
-        data: {
-          labels: tf.map(f => f.feature),
-          datasets: [{ label: "SHAP Impact", data: tf.map(f => f.shap), backgroundColor: tf.map(f => f.shap >= 0 ? "#2563eb" : "#dc2626") }]
-        },
-        options: { indexAxis: "y", plugins: { legend: { display: false } } }
-      });
-    }
-    const dr = rec.dose_range || [0, rec.recommended_dose * 1.5];
-    new Chart(document.getElementById("predDoseChart"), {
-      type: "bar",
-      data: {
-        labels: ["Min Guide (mg)", "Predicted Dose (mg)", "Max Guide (mg)", "ADR Risk (%)"],
-        datasets: [{
-          data: [dr[0] ?? 0, rec.recommended_dose, dr[1] ?? 0, Number((rec.adr_probability * 100).toFixed(1))],
-          backgroundColor: ["#64748b", "#2563eb", "#0f766e", rec.adr_class === "high" ? "#dc2626" : "#f59e0b"]
-        }]
-      },
-      options: { plugins: { legend: { display: false } } }
-    });
+    localStorage.setItem("medidose_last_single_pred", JSON.stringify({ patient, data: r.data }));
+    renderSingleResult(r.data);
   });
 }
 
 const bForm = document.getElementById("batchForm");
 if (bForm) {
   let trendChart = null, adrChart = null;
-  bForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const fd = new FormData();
-    fd.append("cohort_key", batchCohort.value);
-    fd.append("file", batchFile.files[0]);
-    batchProgWrap.style.display = "flex";
-    batchLiveArea.style.display = "block";
-    liveBadge.style.display = "inline-flex";
-    const tbody = batchTable.querySelector("tbody");
-    tbody.innerHTML = "";
-
-    let doseSum = 0, highCount = 0;
-    const riskCounts = { low: 0, moderate: 0, high: 0 };
+  function initBatchCharts(){
     if (trendChart) trendChart.destroy();
     if (adrChart) adrChart.destroy();
-
     trendChart = new Chart(batchTrendChart, {
       type: "line",
       data: {
@@ -270,6 +299,43 @@ if (bForm) {
       data: { labels: ["Low", "Moderate", "High"], datasets: [{ data: [0, 0, 0], backgroundColor: ["#16a34a", "#f59e0b", "#dc2626"] }] },
       options: { animation: { duration: 150 } }
     });
+  }
+
+  try {
+    const savedB = JSON.parse(localStorage.getItem("medidose_last_batch_pred") || "null");
+    if (savedB && savedB.total) {
+      batchProgWrap.style.display = "flex";
+      batchLiveArea.style.display = "block";
+      const pct = Math.round((savedB.completed / Math.max(savedB.total, 1)) * 100);
+      batchProgBar.style.width = pct + "%";
+      batchProgBar.textContent = `${savedB.completed}/${savedB.total} (${pct}%)`;
+      bCount.textContent = `${savedB.completed} / ${savedB.total}`;
+      bTimer.textContent = `${savedB.elapsed_s ?? 0}s / ${savedB.eta_s ?? 0}s`;
+      bAvgDose.textContent = savedB.avg_dose ?? 0;
+      bHighAdr.textContent = savedB.high_adr_count ?? 0;
+      bLatestDrug.textContent = savedB.latest_drug || "—";
+      batchTable.querySelector("tbody").innerHTML = savedB.rows_html || "";
+      initBatchCharts();
+      trendChart.data.labels = savedB.t_labels || [];
+      trendChart.data.datasets[0].data = savedB.t_doses || [];
+      trendChart.data.datasets[1].data = savedB.t_adr || [];
+      trendChart.update("none");
+      adrChart.data.datasets[0].data = savedB.adr_data || [0, 0, 0];
+      adrChart.update("none");
+    }
+  } catch (_) {}
+
+  bForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData();
+    fd.append("cohort_key", batchCohort.value);
+    fd.append("file", batchFile.files[0]);
+    batchProgWrap.style.display = "flex";
+    batchLiveArea.style.display = "block";
+    liveBadge.style.display = "inline-flex";
+    const tbody = batchTable.querySelector("tbody");
+    tbody.innerHTML = "";
+    initBatchCharts();
 
     const token = localStorage.getItem("medidose_token");
     const res = await fetch("/api/predict/batch-stream", {
@@ -298,6 +364,11 @@ if (bForm) {
         if (ev.done) {
           liveBadge.style.display = "none";
           if (ev.elapsed_s !== undefined) bTimer.textContent = `${ev.elapsed_s}s / 0.0s`;
+          try {
+            const cur = JSON.parse(localStorage.getItem("medidose_last_batch_pred") || "{}");
+            cur.elapsed_s = ev.elapsed_s; cur.eta_s = 0;
+            localStorage.setItem("medidose_last_batch_pred", JSON.stringify(cur));
+          } catch (_) {}
           showToast(`Batch complete & saved (${ev.total} records in ${ev.elapsed_s ?? '?'}s)`, "success");
           continue;
         }
@@ -333,6 +404,14 @@ if (bForm) {
 
         adrChart.data.datasets[0].data = [rc.low, rc.moderate, rc.high];
         adrChart.update("none");
+
+        localStorage.setItem("medidose_last_batch_pred", JSON.stringify({
+          completed: ev.completed, total: ev.total, elapsed_s: ev.elapsed_s, eta_s: ev.eta_s,
+          avg_dose: ev.avg_dose, high_adr_count: ev.high_adr_count, latest_drug: (ev.drug || "—").toUpperCase(),
+          rows_html: tbody.innerHTML, t_labels: trendChart.data.labels,
+          t_doses: trendChart.data.datasets[0].data, t_adr: trendChart.data.datasets[1].data,
+          adr_data: [rc.low, rc.moderate, rc.high]
+        }));
       }
     }
   });
@@ -344,30 +423,7 @@ async function genPatientWithGrok(){
     body: JSON.stringify({ cohort_key: cohort_key.value, scenario: aiScenario.value })
   });
   if (!r.success) { showToast(r.message || "Failed to generate patient", "danger"); return; }
-  const p = r.data.patient;
-  p_id.value = p.patient_id || "PT-AI-001";
-  age.value = p.age ?? 64;
-  sex.value = p.sex || "M";
-  height_cm.value = p.height_cm ?? 172;
-  weight_kg.value = p.weight_kg ?? 82;
-  calcBmi();
-  systolic.value = p.systolic ?? 145;
-  diastolic.value = p.diastolic ?? 90;
-  egfr.value = p.egfr ?? 58;
-  creatinine.value = p.creatinine ?? 1.3;
-  alt.value = p.alt ?? 28;
-  ast.value = p.ast ?? 26;
-  hba1c.value = p.hba1c ?? 6.1;
-  blood_glucose.value = p.blood_glucose ?? 110;
-  comorbidities.value = (p.comorbidities || []).join(", ");
-  allergies.value = (p.allergies || []).join(", ");
-  cyp2d6.value = p.cyp2d6_genotype || "*1/*1";
-  cyp2c19.value = p.cyp2c19_genotype || "*1/*1";
-  previous_diseases.value = (p.previous_diseases || []).join(", ");
-  previous_adrs.value = (p.previous_adrs || []).join(", ");
-  clinical_history.value = p.clinical_history || "";
-  const medsSet = new Set((p.current_medications || []).map(x => String(x).toLowerCase()));
-  Array.from(current_medications.options).forEach(opt => { opt.selected = medsSet.has(opt.value.toLowerCase()); });
+  populateFormFields(r.data.patient);
   showToast(`Populated 22 fields (${r.data.backend})! Click Run Real-Time Prediction.`, "success");
 }
 
