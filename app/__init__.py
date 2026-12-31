@@ -99,5 +99,10 @@ def create_app(config_class=BaseConfig):
                 cursor.execute("PRAGMA synchronous=NORMAL")
                 cursor.close()
         db.create_all()
+        if app.config.get("ENABLE_DEMO_MODE", False) and not app.config.get("TESTING", False):
+            from app.models import User
+            if User.query.count() == 0:
+                from app.services.seeder import run_full_seed
+                run_full_seed()
 
     return app

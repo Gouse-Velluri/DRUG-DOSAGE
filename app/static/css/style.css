@@ -40,6 +40,19 @@ body { margin:0; background:var(--background); color:var(--text); font-family:"S
 .table thead th { background:#f8fafc; color:var(--muted); border-bottom:1px solid var(--border); }
 .action-group { display:flex; gap:10px; align-items:center; white-space:nowrap; }
 .action-group form { margin:0; }.action-group form button { border:0;background:none;padding:0; }
+.public-shell { min-height:100vh; background:#f8fafc; color:#0f172a; }
+.public-nav { background:#0f172a; padding:16px 6%; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,.1); }
+.public-brand-dark { color:#fff; text-decoration:none; display:flex; align-items:center; gap:10px; font-size:21px; font-weight:800; }
+.public-brand-dark i { color:#67e8f9; font-size:24px; }
+.hero-section { background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 58%,#0f766e 100%); color:#fff; padding:36px 0 48px; }
+.hero-badge { display:inline-flex; align-items:center; padding:6px 14px; border-radius:999px; background:rgba(255,255,255,.12); border:1px solid rgba(103,232,249,.35); color:#cffafe; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; margin-bottom:18px; }
+.hero-title { font-size:clamp(32px,4.5vw,52px); line-height:1.12; font-weight:800; color:#fff; margin:0 0 16px; }
+.hero-subtitle { font-size:17px; line-height:1.65; color:#e2e8f0; max-width:600px; margin:0; }
+.hero-notice { background:rgba(15,23,42,.55); border:1px solid rgba(245,158,11,.4); border-radius:10px; padding:10px 14px; font-size:13px; color:#fef3c7; }
+.hero-stats-card { background:rgba(15,23,42,.65); border:1px solid rgba(255,255,255,.16); border-radius:16px; padding:24px; }
+.hero-stat-box { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.12); border-radius:12px; padding:14px; }
+.hero-stat-num { font-size:28px; font-weight:800; color:#67e8f9; line-height:1.1; }
+.hero-stat-lbl { font-size:12px; color:#cbd5e1; margin-top:4px; }
 .landing { min-height:100vh; margin:0!important; position:relative; display:flex; align-items:center; overflow:hidden; background:linear-gradient(135deg,#081426 0%,#102f62 58%,#0f766e 100%); }
 .landing::before { content:""; position:absolute; width:520px;height:520px;right:-100px;top:-180px;border-radius:50%;background:radial-gradient(circle,rgba(34,211,238,.28),rgba(34,211,238,0) 68%); }
 .landing::after { content:""; position:absolute; width:680px;height:680px;right:4%;bottom:-520px;border-radius:50%;border:90px solid rgba(255,255,255,.035); }

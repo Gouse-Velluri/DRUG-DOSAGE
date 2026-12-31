@@ -1,28 +1,94 @@
 {% extends "base.html" %}
 {% block title %}MediDoseAI — Explainable Generative Drug &amp; Dosage Platform{% endblock %}
 {% block body %}
-<div class="public-main">
-  <header class="public-header">
-    <a class="public-brand" href="/"><i class="bi bi-capsule-pill"></i><span>MediDoseAI</span></a>
-    <nav>
-      <a href="/login">Sign In</a>
-      <a class="nav-register" href="/register">Get Started</a>
-    </nav>
+<div class="public-shell">
+  <header class="public-nav">
+    <a class="public-brand-dark" href="/"><i class="bi bi-capsule-pill"></i><span>MediDoseAI</span></a>
+    <div class="d-flex align-items-center gap-2">
+      <a class="btn btn-outline-light btn-sm px-3" href="/login">Sign In</a>
+      <a class="btn btn-light btn-sm px-3 fw-semibold text-primary" href="/register">Create Account</a>
+    </div>
   </header>
-  <section class="landing">
-    <div class="landing-overlay"></div>
-    <div class="landing-content">
-      <div class="landing-eyebrow"><i class="bi bi-shield-check"></i>Academic Decision-Support Prototype</div>
-      <h1>Explainable <strong>Digital Twin</strong> Drug &amp; Dosage AI</h1>
-      <p>Patient-specific dosage estimation, calibrated ADR risk prediction, SHAP attributions, and RAG clinical evidence with mandatory clinician safety gates.</p>
-      <div class="hero-actions">
-        <a href="/login" class="btn btn-primary">Launch Workspace</a>
-        <a href="/register" class="btn btn-outline-light">Create Account</a>
+
+  <section class="hero-section">
+    <div class="container py-5">
+      <div class="row align-items-center g-4">
+        <div class="col-lg-7">
+          <div class="hero-badge"><i class="bi bi-shield-check me-2"></i>Academic Decision-Support Prototype</div>
+          <h1 class="hero-title">Explainable <span class="text-info">Digital Twin</span> Drug &amp; Dosage AI</h1>
+          <p class="hero-subtitle">
+            Patient-specific dosage estimation, calibrated ADR risk prediction, SHAP feature attributions,
+            and RAG clinical guideline evidence with mandatory clinician safety gates.
+          </p>
+          <div class="d-flex flex-wrap gap-2 mt-4">
+            <a href="/login" class="btn btn-primary btn-lg px-4 fw-semibold">Launch Workspace</a>
+            <a href="/register" class="btn btn-outline-light btn-lg px-4">Create Account</a>
+          </div>
+          <div class="hero-notice mt-4">
+            <i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>
+            <strong>Medical Safety Notice:</strong> Academic prototype only — outputs are not prescriptions and require qualified clinician review.
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="hero-stats-card">
+            <h5 class="fw-bold text-white mb-3">Live Platform Overview</h5>
+            <div class="row g-3">
+              <div class="col-6">
+                <div class="hero-stat-box">
+                  <div class="hero-stat-num">{{ stats.cohorts }}</div>
+                  <div class="hero-stat-lbl">Clinical Cohorts</div>
+                </div>
+              </div>
+              <div class="col-6">
+                <div class="hero-stat-box">
+                  <div class="hero-stat-num">{{ stats.datasets }}</div>
+                  <div class="hero-stat-lbl">Validated Datasets</div>
+                </div>
+              </div>
+              <div class="col-6">
+                <div class="hero-stat-box">
+                  <div class="hero-stat-num">{{ stats.models }}</div>
+                  <div class="hero-stat-lbl">Ready ML Models</div>
+                </div>
+              </div>
+              <div class="col-6">
+                <div class="hero-stat-box">
+                  <div class="hero-stat-num">{{ stats.recommendations }}</div>
+                  <div class="hero-stat-lbl">Recommendations</div>
+                </div>
+              </div>
+            </div>
+            <div class="mt-3 pt-3 border-top border-light border-opacity-10 small text-light opacity-75">
+              Demo User &amp; Admin accounts pre-loaded with 30 sample predictions.
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="landing-features">
-        <div><i class="bi bi-layers"></i><span><strong>{{ stats.cohorts }} Cohorts</strong>{{ stats.datasets }} Clinical Datasets</span></div>
-        <div><i class="bi bi-cpu"></i><span><strong>{{ stats.models }} Ready Models</strong>6 ML Algorithms + Twin</span></div>
-        <div><i class="bi bi-activity"></i><span><strong>{{ stats.recommendations }} Predictions</strong>SHAP + RAG Grounded</span></div>
+    </div>
+  </section>
+
+  <section class="container py-5">
+    <div class="row g-3">
+      <div class="col-md-4">
+        <div class="panel h-100">
+          <i class="bi bi-person-vcard fs-3 text-primary"></i>
+          <h5 class="fw-bold mt-2">Patient Digital Twin</h5>
+          <p class="small text-muted mb-0">Persistent clinical profile embeddings, longitudinal deltas, and model-backed what-if simulations.</p>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="panel h-100">
+          <i class="bi bi-cpu fs-3 text-primary"></i>
+          <h5 class="fw-bold mt-2">6 ML Algorithms</h5>
+          <p class="small text-muted mb-0">Ridge/LogReg, Random Forest, Gradient Boosting, XGBoost, Decision Tree, and KNN with side-by-side comparison.</p>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="panel h-100">
+          <i class="bi bi-shield-exclamation fs-3 text-primary"></i>
+          <h5 class="fw-bold mt-2">ADR &amp; Safety Screening</h5>
+          <p class="small text-muted mb-0">Calibrated ADR probability, allergy matching, drug-interaction alerts, renal/hepatic checks, and SHAP safety gates.</p>
+        </div>
       </div>
     </div>
   </section>

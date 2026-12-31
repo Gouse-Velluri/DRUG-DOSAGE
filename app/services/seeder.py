@@ -150,112 +150,80 @@ def seed_generated_datasets(admin_id: int):
 
 
 def seed_demo_user_predictions(user_id: int):
-    """Seed clearly marked sample/demo recommendations so the demo user dashboard is populated."""
-    if Recommendation.query.filter_by(user_id=user_id, is_demo=True).count() > 0:
+    """Seed 30 clearly marked sample/demo recommendations across all 4 cohorts."""
+    existing = Recommendation.query.filter_by(user_id=user_id, is_demo=True).count()
+    if existing >= 30:
         return
 
     now = datetime.utcnow()
-    samples = [
-        {
-            "cohort_key": "hypertension",
-            "drug_name": "lisinopril",
-            "recommended_dose": 15.0,
-            "dose_range": [5.0, 40.0],
-            "dose_confidence_interval": [12.5, 17.5],
-            "adr_probability": 0.18,
-            "adr_class": "low",
-            "safety_status": "approved",
-            "patient_snapshot": {"age": 58, "sex": "M", "egfr": 76, "systolic": 148, "cyp2d6_genotype": "*1/*1"},
-            "shap_values": {
-                "method": "DemoSampleSHAP",
-                "base_value": 12.0,
-                "top_features": [
-                    {"feature": "systolic", "shap": 3.4, "value": 1.12, "direction": "increases dose/risk"},
-                    {"feature": "egfr", "shap": 1.2, "value": 0.15, "direction": "increases dose/risk"},
-                    {"feature": "age", "shap": -0.8, "value": 0.30, "direction": "decreases dose/risk"},
-                ],
-            },
-            "notes": ["DEMO / SAMPLE DATA: Seeded illustrative recommendation, not a real patient outcome."],
-            "offset_hours": 48,
-        },
-        {
-            "cohort_key": "diabetes",
-            "drug_name": "metformin",
-            "recommended_dose": 1000.0,
-            "dose_range": [500.0, 2000.0],
-            "dose_confidence_interval": [850.0, 1150.0],
-            "adr_probability": 0.34,
-            "adr_class": "low",
-            "safety_status": "approved",
-            "patient_snapshot": {"age": 62, "sex": "F", "egfr": 54, "hba1c": 8.4, "bmi": 29.5},
-            "shap_values": {
-                "method": "DemoSampleSHAP",
-                "base_value": 1100.0,
-                "top_features": [
-                    {"feature": "hba1c", "shap": 180.0, "value": 1.45, "direction": "increases dose/risk"},
-                    {"feature": "egfr", "shap": -210.0, "value": -0.95, "direction": "decreases dose/risk"},
-                    {"feature": "bmi", "shap": 65.0, "value": 0.62, "direction": "increases dose/risk"},
-                ],
-            },
-            "notes": ["DEMO / SAMPLE DATA: Seeded illustrative recommendation, not a real patient outcome."],
-            "offset_hours": 24,
-        },
-        {
-            "cohort_key": "renal_impairment",
-            "drug_name": "gabapentin",
-            "recommended_dose": 250.0,
-            "dose_range": [100.0, 900.0],
-            "dose_confidence_interval": [200.0, 300.0],
-            "adr_probability": 0.74,
-            "adr_class": "high",
-            "safety_status": "escalated",
-            "patient_snapshot": {"age": 77, "sex": "M", "egfr": 24, "creatinine": 2.8, "concomitant_drugs_count": 5},
-            "shap_values": {
-                "method": "DemoSampleSHAP",
-                "base_value": 420.0,
-                "top_features": [
-                    {"feature": "egfr", "shap": -145.0, "value": -2.10, "direction": "decreases dose/risk"},
-                    {"feature": "age", "shap": -45.0, "value": 1.65, "direction": "decreases dose/risk"},
-                    {"feature": "concomitant_drugs_count", "shap": 32.0, "value": 1.80, "direction": "increases dose/risk"},
-                ],
-            },
-            "notes": [
-                "DEMO / SAMPLE DATA: Seeded illustrative recommendation, not a real patient outcome.",
-                "High ADR risk probability (0.74 >= 0.70)",
-            ],
-            "offset_hours": 6,
-        },
+    cohort_specs = [
+        ("hypertension", "lisinopril", [5.0, 40.0], 20.0, "GUIDELINE_HTN_01", "ACC/AHA Hypertension ACEi Renal Dosing"),
+        ("diabetes", "metformin", [500.0, 2000.0], 1000.0, "GUIDELINE_DM_01", "ADA Metformin Renal Thresholds"),
+        ("oncology", "cisplatin", [40.0, 120.0], 75.0, "PGX_ONC_01", "CPIC Pharmacogenomic Guidance for Oncology"),
+        ("renal_impairment", "gabapentin", [100.0, 900.0], 300.0, "GUIDELINE_RI_01", "KDIGO Gabapentin Renal Adjustment"),
     ]
+    genotypes = ["*1/*1", "*1/*2", "*1/*4", "*2/*2", "*4/*4"]
 
-    for s in samples:
+    for i in range(existing, 30):
+        ck, drug, drange, base_dose, doc_id, doc_title = cohort_specs[i % len(cohort_specs)]
+        age = 42 + (i * 3) % 45
+        sex = "M" if i % 2 == 0 else "F"
+        egfr = round(22.0 + ((i * 11) % 85), 1)
+        bmi = round(22.5 + ((i * 1.7) % 12), 1)
+        systolic = 118 + (i * 5) % 55
+        hba1c = round(5.4 + ((i * 0.4) % 4.5), 1)
+        geno = genotypes[i % len(genotypes)]
+
+        scale = max(0.45, min(1.15, egfr / 80.0))
+        dose = round(max(drange[0], min(drange[1], base_dose * scale)), 2)
+        adr_prob = round(min(0.92, max(0.08, 0.14 + (65.0 - egfr) * 0.011 + (0.12 if geno in ("*1/*4", "*4/*4") else 0.0))), 4)
+        adr_class = "high" if adr_prob >= 0.70 else "moderate" if adr_prob >= 0.40 else "low"
+        safety_status = "escalated" if (adr_prob >= 0.70 or egfr < 30) else "approved"
+
+        notes = ["DEMO / SAMPLE DATA: Seeded illustrative recommendation, not a real patient outcome."]
+        if safety_status == "escalated":
+            notes.append(f"Escalated for clinician review (ADR={adr_prob:.2f}, eGFR={egfr}).")
+
         db.session.add(Recommendation(
             user_id=user_id,
-            cohort_key=s["cohort_key"],
-            drug_name=s["drug_name"],
-            recommended_dose=s["recommended_dose"],
+            cohort_key=ck,
+            drug_name=drug,
+            recommended_dose=dose,
             dose_unit="mg",
-            dose_range=s["dose_range"],
-            dose_confidence_interval=s["dose_confidence_interval"],
-            adr_probability=s["adr_probability"],
-            adr_class=s["adr_class"],
-            risk_reduction_index=0.78,
-            shap_values=s["shap_values"],
-            llm_advisory=f"[DEMO / SAMPLE RECORD] Illustrative {s['drug_name']} {s['recommended_dose']} mg recommendation for {s['cohort_key']} cohort.",
-            citations=[{"doc_id": "GUIDELINE_RI_01", "title": "Clinical Dosing Reference", "score": 0.89}],
-            safety_status=s["safety_status"],
-            safety_notes=s["notes"],
-            patient_snapshot=s["patient_snapshot"],
+            dose_range=drange,
+            dose_confidence_interval=[round(dose * 0.88, 2), round(dose * 1.12, 2)],
+            adr_probability=adr_prob,
+            adr_class=adr_class,
+            risk_reduction_index=round(0.72 + (i % 15) * 0.01, 2),
+            shap_values={
+                "method": "DemoSampleSHAP",
+                "base_value": base_dose,
+                "top_features": [
+                    {"feature": "egfr", "shap": round((egfr - 70.0) * 0.25, 2), "value": round((egfr - 70.0) / 22.0, 2), "direction": "increases dose/risk" if egfr >= 70 else "decreases dose/risk"},
+                    {"feature": "age", "shap": round((60 - age) * 0.12, 2), "value": round((age - 55) / 14.0, 2), "direction": "decreases dose/risk" if age > 60 else "increases dose/risk"},
+                    {"feature": "systolic", "shap": round((systolic - 130) * 0.15, 2), "value": round((systolic - 130) / 15.0, 2), "direction": "increases dose/risk"},
+                ],
+            },
+            llm_advisory=f"[DEMO RECORD #{i+1}] Illustrative {drug} {dose} mg recommendation for {ck} cohort (eGFR={egfr}, {geno}).",
+            citations=[{"doc_id": doc_id, "title": doc_title, "score": 0.89}],
+            safety_status=safety_status,
+            safety_notes=notes,
+            patient_snapshot={
+                "patient_id": f"DEMO-{i+1:03d}", "age": age, "sex": sex, "bmi": bmi,
+                "egfr": egfr, "systolic": systolic, "hba1c": hba1c, "cyp2d6_genotype": geno,
+            },
             is_demo=True,
-            latency_ms=42.5,
-            created_at=now - timedelta(hours=s["offset_hours"]),
+            latency_ms=round(32.0 + (i % 12) * 2.5, 1),
+            created_at=now - timedelta(hours=(30 - i) * 3),
         ))
 
-    db.session.add(Notification(
-        user_id=user_id,
-        title="Welcome to MediDoseAI Demo",
-        body="Sample/demo recommendations have been pre-loaded so you can explore charts, SHAP, and history immediately.",
-        level="info",
-    ))
+    if existing == 0:
+        db.session.add(Notification(
+            user_id=user_id,
+            title="Welcome to MediDoseAI Demo",
+            body="30 sample/demo recommendations have been pre-loaded so you can explore charts, SHAP, and history immediately.",
+            level="info",
+        ))
     db.session.commit()
 
 
