@@ -1,0 +1,38 @@
+{% extends "_shell.html" %}
+{% block title %}Users &amp; Feedback — MediDoseAI Admin{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}Users, Recommendations &amp; Patient Feedback Review{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3 mb-3">
+  <h6 class="fw-bold">Patient Feedback &amp; Issue Reports</h6>
+  <div class="table-responsive"><table class="table table-sm align-middle">
+    <thead><tr><th>ID</th><th>User</th><th>Rec</th><th>Rating</th><th>Incorrect?</th><th>Comment</th><th>Status</th><th>Review</th></tr></thead>
+    <tbody id="fbAdmBody"></tbody>
+  </table></div>
+</div>
+<div class="card shadow-sm p-3">
+  <h6 class="fw-bold">Registered Users</h6>
+  <div id="usrOut" class="small"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadUsersFb(){
+  const [fb, us] = await Promise.all([API.request("/admin/feedback"), API.request("/admin/users")]);
+  if (fb.success) {
+    fbAdmBody.innerHTML = fb.data.items.map(f => `
+      <tr><td>#${f.id}</td><td>${f.user_id}</td><td>${f.recommendation_id ?? '—'}</td><td>${f.rating}/5</td>
+      <td>${f.report_incorrect ? '<span class="badge bg-danger">Yes</span>' : 'No'}</td><td>${f.comment}</td>
+      <td><span class="badge bg-secondary">${f.status}</span></td>
+      <td><button class="btn btn-xs btn-success" onclick="resolveFb(${f.id})">Mark Reviewed</button></td></tr>`).join("");
+  }
+  if (us.success) usrOut.innerHTML = us.data.items.map(u => `<div class="border-bottom py-1">${u.name} (${u.email}) — <strong>${u.role}</strong></div>`).join("");
+}
+async function resolveFb(id){
+  const r = await API.request(`/admin/feedback/${id}`, { method: "PUT", body: JSON.stringify({ status: "reviewed", admin_notes: "Reviewed by admin" }) });
+  if (r.success) { showToast("Feedback updated", "success"); loadUsersFb(); }
+}
+document.addEventListener("DOMContentLoaded", loadUsersFb);
+</script>
+{% endblock %}

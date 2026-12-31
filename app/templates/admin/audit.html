@@ -1,0 +1,16 @@
+{% extends "_shell.html" %}
+{% block title %}Audit Logs — MediDoseAI Admin{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}System Audit Logs{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3"><pre id="audOut" class="small mb-0">Loading...</pre></div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/admin/audit");
+  audOut.textContent = JSON.stringify(r.data, null, 2);
+});
+</script>
+{% endblock %}

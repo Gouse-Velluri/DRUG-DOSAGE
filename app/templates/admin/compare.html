@@ -1,0 +1,38 @@
+{% extends "_shell.html" %}
+{% block title %}Model Comparison — MediDoseAI Admin{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}Side-by-Side Model Accuracy Comparison{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3 mb-3"><canvas id="cmpChart" height="100"></canvas></div>
+<div class="card shadow-sm p-3">
+  <div class="table-responsive"><table class="table table-sm align-middle">
+    <thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Algo</th><th>Ver</th><th>Train (s)</th><th>Metrics</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody id="cmpBody"></tbody>
+  </table></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadCmp(){
+  const r = await API.request("/admin/models/compare");
+  if (!r.success) return;
+  const rows = r.data || [];
+  cmpBody.innerHTML = rows.map(m => `
+    <tr><td>#${m.id}</td><td>${m.name}</td><td>${m.model_type}</td><td>${m.algorithm}</td><td>v${m.version}</td>
+    <td>${m.training_seconds ?? '—'}</td><td class="small">${JSON.stringify(m.metrics||{})}</td>
+    <td>${m.is_active ? '<span class="badge bg-success">Active</span>' : m.status}</td>
+    <td><button class="btn btn-xs btn-outline-primary" onclick="act(${m.id})">Activate</button></td></tr>`).join("");
+  const ready = rows.filter(m => m.status === 'ready' && m.metrics);
+  new Chart(cmpChart, {
+    type: "bar",
+    data: {
+      labels: ready.map(m => m.name),
+      datasets: [{ label: "R2 / Accuracy / AUC", data: ready.map(m => m.metrics.auc_roc ?? m.metrics.accuracy ?? m.metrics.r2 ?? 0), backgroundColor: "#2563EB" }]
+    }
+  });
+}
+async function act(id){ const r = await API.request(`/admin/models/${id}/activate`, { method: "POST" }); if (r.success) { showToast("Activated", "success"); loadCmp(); } }
+document.addEventListener("DOMContentLoaded", loadCmp);
+</script>
+{% endblock %}

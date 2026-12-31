@@ -1,0 +1,101 @@
+{% extends "_shell.html" %}
+{% block title %}Profile, Digital Twin &amp; Reports — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
+{% block page_title %}Patient Profile, Digital Twin &amp; Medical Reports{% endblock %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card shadow-sm p-3">
+      <h6 class="fw-bold mb-2">Clinical Profile &amp; Digital Twin Sync</h6>
+      <form id="profForm" class="row g-2 small">
+        <div class="col-md-4"><label class="form-label">Age</label><input type="number" class="form-control form-control-sm" id="p_age"></div>
+        <div class="col-md-4"><label class="form-label">Sex</label><select class="form-select form-select-sm" id="p_sex"><option value="M">M</option><option value="F">F</option></select></div>
+        <div class="col-md-4"><label class="form-label">eGFR</label><input type="number" step="0.1" class="form-control form-control-sm" id="p_egfr"></div>
+        <div class="col-md-4"><label class="form-label">Height (cm)</label><input type="number" step="0.1" class="form-control form-control-sm" id="p_h"></div>
+        <div class="col-md-4"><label class="form-label">Weight (kg)</label><input type="number" step="0.1" class="form-control form-control-sm" id="p_w"></div>
+        <div class="col-md-4"><label class="form-label">HbA1c (%)</label><input type="number" step="0.1" class="form-control form-control-sm" id="p_hba1c"></div>
+        <div class="col-md-6"><label class="form-label">Allergies (comma-sep)</label><input class="form-control form-control-sm" id="p_alg"></div>
+        <div class="col-md-6"><label class="form-label">Current Meds (comma-sep)</label><input class="form-control form-control-sm" id="p_meds"></div>
+        <div class="col-12"><button class="btn btn-sm btn-primary" type="submit">Save &amp; Sync Digital Twin</button></div>
+      </form>
+      <hr>
+      <h6 class="fw-bold small">Digital Twin Longitudinal Timeline</h6>
+      <div id="twinTimeline" class="small text-muted"></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card shadow-sm p-3 mb-3">
+      <h6 class="fw-bold mb-2">Upload Previous Medical Report (PDF, CSV, XLSX, JPG, PNG)</h6>
+      <form id="repForm" class="row g-2 small">
+        <div class="col-md-6"><input type="file" class="form-control form-control-sm" id="repFile" accept=".pdf,.csv,.xlsx,.xls,.jpg,.jpeg,.png" required></div>
+        <div class="col-md-3"><input type="date" class="form-control form-control-sm" id="repDate"></div>
+        <div class="col-md-3"><button class="btn btn-sm btn-primary w-100" type="submit">Upload</button></div>
+      </form>
+      <div id="repList" class="mt-3 small"></div>
+    </div>
+    <div class="card shadow-sm p-3">
+      <h6 class="fw-bold mb-2">My Submitted Feedback</h6>
+      <div id="fbList" class="small text-muted"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadAll(){
+  const [twin, reps, fbs] = await Promise.all([
+    API.request("/user/digital-twin"),
+    API.request("/user/reports"),
+    API.request("/user/feedback"),
+  ]);
+  if (twin.success) {
+    const p = twin.data.profile;
+    p_age.value = p.age || ""; p_sex.value = p.sex || "M"; p_egfr.value = p.egfr || "";
+    p_h.value = p.height_cm || ""; p_w.value = p.weight_kg || ""; p_hba1c.value = p.hba1c || "";
+    p_alg.value = (p.allergies||[]).join(", "); p_meds.value = (p.current_medications||[]).join(", ");
+    twinTimeline.innerHTML = (twin.data.timeline||[]).map(t => `
+      <div class="border-bottom py-1"><strong>${t.created_at.slice(0,19)}</strong> — ${t.source} (eGFR: ${t.snapshot_data?.parameters?.egfr ?? 'N/A'}, BMI: ${t.snapshot_data?.parameters?.bmi ?? 'N/A'})</div>
+    `).join("") || "No snapshots yet.";
+  }
+  if (reps.success) {
+    repList.innerHTML = reps.data.map(r => `
+      <div class="border rounded p-2 mb-2 d-flex justify-content-between align-items-center">
+        <div><strong>${r.original_filename}</strong> (${r.file_type}) — <span class="badge bg-${r.verified?'success':'warning'}">${r.verified?'Verified':'Pending Verification'}</span>
+        <div class="text-muted">Extracted: ${JSON.stringify(r.extracted_values?.values || {})}</div></div>
+        <div class="d-flex gap-1">
+          ${!r.verified ? `<button class="btn btn-xs btn-success" onclick="verifyRep(${r.id})">Verify &amp; Sync</button>` : ''}
+          <a class="btn btn-xs btn-outline-secondary" href="/api/user/reports/${r.id}/download">DL</a>
+        </div>
+      </div>`).join("") || "<span class='text-muted'>No medical reports uploaded.</span>";
+  }
+  if (fbs.success) {
+    fbList.innerHTML = fbs.data.map(f => `<div class="border-bottom py-1">Rating ${f.rating}/5 [${f.status}] — ${f.comment || '(no comment)'}</div>`).join("") || "No feedback submitted.";
+  }
+}
+async function verifyRep(id){
+  const r = await API.request(`/user/reports/${id}/verify`, { method: "POST", body: JSON.stringify({ sync_to_profile: true }) });
+  if (r.success) { showToast("Verified & synced to Digital Twin", "success"); loadAll(); }
+}
+profForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const split = v => v.split(",").map(s=>s.trim()).filter(Boolean);
+  const r = await API.request("/user/patient-profile", {
+    method: "PUT",
+    body: JSON.stringify({
+      age: p_age.value ? +p_age.value : null, sex: p_sex.value, egfr: p_egfr.value ? +p_egfr.value : null,
+      height_cm: p_h.value ? +p_h.value : null, weight_kg: p_w.value ? +p_w.value : null,
+      hba1c: p_hba1c.value ? +p_hba1c.value : null, allergies: split(p_alg.value), current_medications: split(p_meds.value)
+    })
+  });
+  if (r.success) { showToast("Digital Twin updated", "success"); loadAll(); }
+});
+repForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData();
+  fd.append("file", repFile.files[0]); fd.append("report_date", repDate.value);
+  const r = await API.request("/user/reports", { method: "POST", body: fd });
+  if (r.success) { showToast("Report uploaded", "success"); loadAll(); } else showToast(r.message, "danger");
+});
+document.addEventListener("DOMContentLoaded", loadAll);
+</script>
+{% endblock %}

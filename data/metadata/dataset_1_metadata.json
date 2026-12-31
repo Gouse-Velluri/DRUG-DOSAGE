@@ -1,0 +1,78 @@
+{
+  "dataset_name": "ADR-20K Primary Multi-Cohort Dataset",
+  "project_name": "MediDoseAI \u2014 Explainable Generative Drug & Dosage Recommendation",
+  "domain": "Clinical Pharmacology / Precision Medicine",
+  "filename": "adr20k_primary.csv",
+  "format": "CSV",
+  "records": 15000,
+  "features": 20,
+  "feature_descriptions": {
+    "patient_id": "Unique synthetic patient identifier",
+    "cohort_key": "Clinical cohort (hypertension, diabetes, oncology, renal_impairment)",
+    "age": "Patient age in years",
+    "sex": "Biological sex (M/F)",
+    "bmi": "Body Mass Index (kg/m^2)",
+    "egfr": "Estimated Glomerular Filtration Rate (mL/min/1.73m^2)",
+    "creatinine": "Serum creatinine (mg/dL)",
+    "alt": "Alanine aminotransferase (U/L)",
+    "ast": "Aspartate aminotransferase (U/L)",
+    "hba1c": "Glycated hemoglobin (%)",
+    "systolic": "Systolic blood pressure (mmHg)",
+    "diastolic": "Diastolic blood pressure (mmHg)",
+    "cyp2d6_genotype": "CYP2D6 metabolizer allele pair",
+    "cyp2c19_genotype": "CYP2C19 metabolizer allele pair",
+    "comorbidities_count": "Number of documented comorbidities",
+    "concomitant_drugs_count": "Number of concomitant medications",
+    "drug_name": "Recommended primary medication for cohort",
+    "optimal_dose_mg": "Target continuous dosage in mg",
+    "adr_risk": "Binary Adverse Drug Reaction risk label (0=low, 1=high)",
+    "is_synthetic": "Boolean flag declaring synthetic origin"
+  },
+  "data_types": {
+    "patient_id": "object",
+    "cohort_key": "object",
+    "age": "int64",
+    "sex": "object",
+    "bmi": "float64",
+    "egfr": "float64",
+    "creatinine": "float64",
+    "alt": "float64",
+    "ast": "float64",
+    "hba1c": "float64",
+    "systolic": "float64",
+    "diastolic": "float64",
+    "cyp2d6_genotype": "object",
+    "cyp2c19_genotype": "object",
+    "comorbidities_count": "int64",
+    "concomitant_drugs_count": "int64",
+    "drug_name": "object",
+    "optimal_dose_mg": "float64",
+    "adr_risk": "int64",
+    "is_synthetic": "bool"
+  },
+  "target_variables": [
+    "optimal_dose_mg",
+    "adr_risk"
+  ],
+  "target_classes": {
+    "adr_risk": [
+      0,
+      1
+    ]
+  },
+  "class_distribution": {
+    "0": 11617,
+    "1": 3383
+  },
+  "missing_value_count": 0,
+  "duplicate_record_count": 0,
+  "data_generation_method": "Balanced multi-cohort adult clinical population for primary model training.",
+  "random_seed": 10801,
+  "generation_timestamp": "2026-12-31T03:11:14.032724+00:00",
+  "synthetic_declaration": "100% synthetic data generated for ML development and demonstration; not real patient outcomes.",
+  "known_limitations": [
+    "Synthetic clinical relationships approximate pharmacogenomic and renal dosing guidelines.",
+    "Does not replace clinical trials or licensed medical judgment."
+  ],
+  "sha256": "f44cab4a4f8b3e1a726d5ce6f4b8e27bfb4c899989aa844c0d218ded9f68ab69"
+}

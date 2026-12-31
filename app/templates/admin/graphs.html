@@ -1,0 +1,16 @@
+{% extends "_shell.html" %}
+{% block title %}Graphs &amp; Calibration — MediDoseAI Admin{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}ROC, PR &amp; Calibration Curves{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3"><pre id="grOut" class="small mb-0">Loading...</pre></div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/admin/models/compare");
+  grOut.textContent = JSON.stringify((r.data||[]).map(m => ({ name: m.name, calibration: m.calibration })), null, 2);
+});
+</script>
+{% endblock %}

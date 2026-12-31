@@ -1,0 +1,15 @@
+{% extends "_shell.html" %}
+{% block title %}PE Charts — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
+{% block page_title %}Pharmacoeconomic &amp; Prediction Error Charts{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3"><pre id="peOut" class="small mb-0">Loading...</pre></div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/user/pe-charts");
+  peOut.textContent = JSON.stringify(r.data, null, 2);
+});
+</script>
+{% endblock %}

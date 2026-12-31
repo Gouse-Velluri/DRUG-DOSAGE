@@ -1,0 +1,194 @@
+{% extends "_shell.html" %}
+{% block title %}Predict &amp; Recommend — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
+{% block page_title %}Patient-Specific Drug &amp; Dosage Recommendation{% endblock %}
+{% block content %}
+{% if mode == 'bulk' %}
+<div class="card shadow-sm p-4">
+  <h5 class="fw-bold mb-2">Batch CSV Prediction (Real-Time SSE Progress)</h5>
+  <p class="small text-muted">Upload a patient CSV file. Each record is processed by the deployed ML models and streamed live.</p>
+  <form id="batchForm" class="row g-3">
+    <div class="col-md-4">
+      <label class="form-label">Default Cohort</label>
+      <select class="form-select" id="batchCohort">
+        <option value="hypertension">Hypertension</option>
+        <option value="diabetes">Diabetes</option>
+        <option value="oncology">Oncology</option>
+        <option value="renal_impairment">Renal Impairment</option>
+      </select>
+    </div>
+    <div class="col-md-6">
+      <label class="form-label">Patient CSV File</label>
+      <input type="file" class="form-control" id="batchFile" accept=".csv" required>
+    </div>
+    <div class="col-md-2 d-flex align-items-end">
+      <button class="btn btn-primary w-100" type="submit">Run Batch</button>
+    </div>
+  </form>
+  <div class="progress mt-3" style="height:22px; display:none;" id="batchProgWrap">
+    <div class="progress-bar progress-bar-striped progress-bar-animated" id="batchProgBar" style="width:0%">0%</div>
+  </div>
+  <div class="table-responsive mt-3">
+    <table class="table table-sm" id="batchTable" style="display:none;">
+      <thead><tr><th>#</th><th>Drug</th><th>Dose (mg)</th><th>ADR Prob</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card shadow-sm p-3">
+      <h6 class="fw-bold mb-3">Complete Patient Clinical Input (22 Fields)</h6>
+      <form id="predictForm" class="row g-2 small">
+        <div class="col-md-4"><label class="form-label">1. Patient ID</label><input class="form-control form-control-sm" id="p_id" placeholder="PT-001"></div>
+        <div class="col-md-4"><label class="form-label">Cohort</label>
+          <select class="form-select form-select-sm" id="cohort_key">
+            <option value="hypertension">Hypertension</option>
+            <option value="diabetes">Diabetes</option>
+            <option value="oncology">Oncology</option>
+            <option value="renal_impairment">Renal Impairment</option>
+          </select>
+        </div>
+        <div class="col-md-2"><label class="form-label">2. Age (yrs)</label><input type="number" class="form-control form-control-sm" id="age" value="64" required></div>
+        <div class="col-md-2"><label class="form-label">3. Sex</label><select class="form-select form-select-sm" id="sex"><option value="M">M</option><option value="F">F</option></select></div>
+
+        <div class="col-md-4"><label class="form-label">4. Height (cm)</label><input type="number" step="0.1" class="form-control form-control-sm" id="height_cm" value="172" oninput="calcBmi()"></div>
+        <div class="col-md-4"><label class="form-label">5. Weight (kg)</label><input type="number" step="0.1" class="form-control form-control-sm" id="weight_kg" value="82" oninput="calcBmi()"></div>
+        <div class="col-md-4"><label class="form-label">6. BMI (auto)</label><input type="number" step="0.01" class="form-control form-control-sm" id="bmi" readonly></div>
+
+        <div class="col-md-3"><label class="form-label">7a. Systolic (mmHg)</label><input type="number" class="form-control form-control-sm" id="systolic" value="148"></div>
+        <div class="col-md-3"><label class="form-label">7b. Diastolic (mmHg)</label><input type="number" class="form-control form-control-sm" id="diastolic" value="90"></div>
+        <div class="col-md-3"><label class="form-label">8. eGFR (mL/min)</label><input type="number" step="0.1" class="form-control form-control-sm" id="egfr" value="58" required></div>
+        <div class="col-md-3"><label class="form-label">9. Creatinine (mg/dL)</label><input type="number" step="0.01" class="form-control form-control-sm" id="creatinine" value="1.3"></div>
+
+        <div class="col-md-3"><label class="form-label">10. ALT (U/L)</label><input type="number" step="0.1" class="form-control form-control-sm" id="alt" value="28"></div>
+        <div class="col-md-3"><label class="form-label">11. AST (U/L)</label><input type="number" step="0.1" class="form-control form-control-sm" id="ast" value="26"></div>
+        <div class="col-md-3"><label class="form-label">12. HbA1c (%)</label><input type="number" step="0.1" class="form-control form-control-sm" id="hba1c" value="6.1"></div>
+        <div class="col-md-3"><label class="form-label">13. Blood Glucose (mg/dL)</label><input type="number" step="0.1" class="form-control form-control-sm" id="blood_glucose" value="110"></div>
+
+        <div class="col-md-6"><label class="form-label">14. Comorbidities (comma-sep)</label><input class="form-control form-control-sm" id="comorbidities" placeholder="hypertension, ckd"></div>
+        <div class="col-md-6"><label class="form-label">15. Current Medications (multi-select)</label>
+          <select class="form-select form-select-sm" id="current_medications" multiple size="2">
+            <option value="ibuprofen">Ibuprofen</option><option value="furosemide">Furosemide</option>
+            <option value="spironolactone">Spironolactone</option><option value="morphine">Morphine</option>
+            <option value="atorvastatin">Atorvastatin</option>
+          </select>
+        </div>
+
+        <div class="col-md-4"><label class="form-label">16. Drug Allergies</label><input class="form-control form-control-sm" id="allergies" placeholder="penicillin, acei"></div>
+        <div class="col-md-4"><label class="form-label">17. CYP2D6 Genotype</label>
+          <select class="form-select form-select-sm" id="cyp2d6"><option>*1/*1</option><option>*1/*2</option><option selected>*1/*4</option><option>*2/*2</option><option>*4/*4</option></select>
+        </div>
+        <div class="col-md-4"><label class="form-label">18. CYP2C19 Genotype</label>
+          <select class="form-select form-select-sm" id="cyp2c19"><option selected>*1/*1</option><option>*1/*2</option><option>*1/*4</option><option>*2/*2</option><option>*4/*4</option></select>
+        </div>
+
+        <div class="col-md-6"><label class="form-label">19. Previous Diseases</label><input class="form-control form-control-sm" id="previous_diseases" placeholder="hypertension"></div>
+        <div class="col-md-6"><label class="form-label">20. Previous ADRs</label><input class="form-control form-control-sm" id="previous_adrs" placeholder="dry cough"></div>
+        <div class="col-12"><label class="form-label">21. Clinical History</label><textarea class="form-control form-control-sm" id="clinical_history" rows="2"></textarea></div>
+        <div class="col-12 d-flex justify-content-between align-items-center pt-2">
+          <a href="/profile" class="small">22. Manage Uploaded Medical Reports</a>
+          <button type="submit" class="btn btn-primary">Run Real-Time Prediction</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card shadow-sm p-3" id="resultCard">
+      <h6 class="fw-bold mb-2">Prediction &amp; Safety Output</h6>
+      <div class="small text-muted">Submit patient parameters to run deployed ML models, SHAP, RAG, and safety screening.</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+function calcBmi(){
+  const h = parseFloat(document.getElementById("height_cm")?.value || 0) / 100;
+  const w = parseFloat(document.getElementById("weight_kg")?.value || 0);
+  if (h > 0 && w > 0) document.getElementById("bmi").value = (w / (h * h)).toFixed(2);
+}
+calcBmi();
+
+const pForm = document.getElementById("predictForm");
+if (pForm) {
+  pForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const meds = Array.from(current_medications.selectedOptions).map(o => o.value);
+    const splitCsv = v => v.split(",").map(s => s.trim()).filter(Boolean);
+    const patient = {
+      patient_id: p_id.value, age: +age.value, sex: sex.value,
+      height_cm: +height_cm.value, weight_kg: +weight_kg.value, bmi: +bmi.value,
+      systolic: +systolic.value, diastolic: +diastolic.value,
+      egfr: +egfr.value, creatinine: +creatinine.value, alt: +alt.value, ast: +ast.value,
+      hba1c: +hba1c.value, blood_glucose: +blood_glucose.value,
+      comorbidities: splitCsv(comorbidities.value),
+      current_medications: meds,
+      allergies: splitCsv(allergies.value),
+      cyp2d6_genotype: cyp2d6.value, cyp2c19_genotype: cyp2c19.value,
+      previous_diseases: splitCsv(previous_diseases.value),
+      previous_adrs: splitCsv(previous_adrs.value),
+      clinical_history: clinical_history.value,
+    };
+    const r = await API.request("/predict", {
+      method: "POST",
+      body: JSON.stringify({ cohort_key: cohort_key.value, patient })
+    });
+    if (!r.success) { showToast(r.message || "Prediction failed", "danger"); return; }
+    const rec = r.data.recommendations[0];
+    const dis = r.data.disease_prediction;
+    const scr = r.data.screening || {};
+    resultCard.innerHTML = `
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="badge bg-primary">${rec.drug_name.toUpperCase()}</span>
+        <span class="badge bg-${rec.safety_status==='escalated'?'danger':'success'}">${rec.safety_status.toUpperCase()}</span>
+      </div>
+      <div class="fs-4 fw-bold">${rec.recommended_dose} ${rec.dose_unit}</div>
+      <div class="small text-muted mb-2">95% CI: ${JSON.stringify(rec.dose_confidence_interval)} | ADR: <strong>${(rec.adr_probability*100).toFixed(1)}% (${rec.adr_class})</strong></div>
+      ${dis ? `<div class="alert alert-info py-2 small"><strong>ML Disease Class:</strong> ${dis.predicted_disease} (${(dis.confidence*100).toFixed(1)}%)${dis.warning ? '<br><span class="text-danger">'+dis.warning+'</span>' : ''}</div>` : ''}
+      ${(scr.all_warnings && scr.all_warnings.length) ? `<div class="alert alert-danger py-2 small"><strong>Safety Warnings:</strong><ul class="mb-0 ps-3">${scr.all_warnings.map(w=>`<li>${w}</li>`).join("")}</ul></div>` : ''}
+      <h6 class="small fw-bold mt-2">Top SHAP Attributions</h6>
+      <ul class="small ps-3 mb-2">${(rec.shap_values?.top_features||[]).slice(0,5).map(f=>`<li>${f.feature}: ${f.shap} (${f.direction})</li>`).join("")}</ul>
+      <div class="d-flex gap-2 mt-2">
+        <a class="btn btn-sm btn-outline-primary" href="/api/recommendations/${rec.id}/download?format=pdf">PDF Report</a>
+        <a class="btn btn-sm btn-outline-secondary" href="/api/recommendations/${rec.id}/download?format=csv">CSV</a>
+      </div>`;
+  });
+}
+
+const bForm = document.getElementById("batchForm");
+if (bForm) {
+  bForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData();
+    fd.append("cohort_key", batchCohort.value);
+    fd.append("file", batchFile.files[0]);
+    batchProgWrap.style.display = "flex";
+    batchTable.style.display = "table";
+    const tbody = batchTable.querySelector("tbody");
+    tbody.innerHTML = "";
+    const token = localStorage.getItem("medidose_token");
+    const res = await fetch("/api/predict/batch-stream", {
+      method: "POST", body: fd, headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      for (const line of dec.decode(value).split("\n")) {
+        if (!line.startsWith("data: ")) continue;
+        const ev = JSON.parse(line.slice(6));
+        if (ev.done) { showToast(`Batch complete (${ev.total} records)`, "success"); continue; }
+        const pct = Math.round((ev.completed / ev.total) * 100);
+        batchProgBar.style.width = pct + "%";
+        batchProgBar.textContent = `${ev.completed}/${ev.total} (${pct}%)`;
+        tbody.insertAdjacentHTML("beforeend", `<tr><td>${ev.completed}</td><td>${ev.drug}</td><td>${ev.dose}</td><td>${(ev.adr*100).toFixed(1)}%</td></tr>`);
+      }
+    }
+  });
+}
+</script>
+{% endblock %}

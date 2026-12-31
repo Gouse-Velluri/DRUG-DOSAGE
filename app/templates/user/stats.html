@@ -1,0 +1,15 @@
+{% extends "_shell.html" %}
+{% block title %}Stats — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
+{% block page_title %}Clinician &amp; Patient Statistics{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3"><pre id="stOut" class="small mb-0">Loading...</pre></div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/user/stats");
+  stOut.textContent = JSON.stringify(r.data, null, 2);
+});
+</script>
+{% endblock %}

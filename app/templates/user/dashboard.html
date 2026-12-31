@@ -1,0 +1,91 @@
+{% extends "_shell.html" %}
+{% block title %}Patient Dashboard — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
+{% block page_title %}Patient &amp; Clinician Dashboard{% endblock %}
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Total Recommendations</div><div class="fs-3 fw-bold" id="kpiTotal">—</div></div></div>
+  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Safety Escalations</div><div class="fs-3 fw-bold text-warning" id="kpiEsc">—</div></div></div>
+  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Avg ADR Probability</div><div class="fs-3 fw-bold" id="kpiAdr">—</div></div></div>
+  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Active Models</div><div class="fs-3 fw-bold text-success" id="kpiModels">—</div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card shadow-sm p-3 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold mb-0">Patient Digital Twin Status</h6>
+        <a href="/profile" class="btn btn-sm btn-outline-primary">Manage Twin &amp; Reports</a>
+      </div>
+      <div id="twinSummary" class="small text-muted">Loading Digital Twin...</div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card shadow-sm p-3 h-100">
+      <h6 class="fw-bold mb-2">Cohort Breakdown (Actual DB)</h6>
+      <canvas id="cohortChart" height="150"></canvas>
+    </div>
+  </div>
+  <div class="col-12">
+    <div class="card shadow-sm p-3">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold mb-0">Recent Recommendations</h6>
+        <a href="/recommend" class="btn btn-sm btn-primary">New Prediction</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr><th>ID</th><th>Cohort</th><th>Drug</th><th>Dose</th><th>ADR Risk</th><th>Safety</th><th>Date</th></tr></thead>
+          <tbody id="recentBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const [dash, twin] = await Promise.all([
+    API.request("/user/dashboard"),
+    API.request("/user/digital-twin"),
+  ]);
+  if (dash.success) {
+    const d = dash.data;
+    kpiTotal.textContent = d.total_recommendations;
+    kpiEsc.textContent = d.escalated;
+    kpiAdr.textContent = (d.avg_adr_probability * 100).toFixed(1) + "%";
+    kpiModels.textContent = d.active_models.length;
+    recentBody.innerHTML = d.recent.map(r => `
+      <tr>
+        <td>#${r.id}</td><td>${r.cohort_key}</td><td class="fw-semibold">${r.drug_name}</td>
+        <td>${r.recommended_dose} ${r.dose_unit}</td>
+        <td><span class="badge bg-${r.adr_class==='high'?'danger':r.adr_class==='moderate'?'warning':'success'}">${(r.adr_probability*100).toFixed(1)}% (${r.adr_class})</span></td>
+        <td><span class="badge bg-${r.safety_status==='escalated'?'danger':'success'}">${r.safety_status}</span></td>
+        <td class="small text-muted">${(r.created_at||'').slice(0,10)}</td>
+      </tr>`).join("") || "<tr><td colspan='7' class='text-muted'>No recommendations yet.</td></tr>";
+
+    const labels = Object.keys(d.by_cohort || {});
+    const vals = Object.values(d.by_cohort || {});
+    new Chart(cohortChart, {
+      type: "bar",
+      data: { labels, datasets: [{ label: "Recommendations", data: vals, backgroundColor: "#2563EB" }] },
+      options: { plugins: { legend: { display: false } } }
+    });
+  }
+  if (twin.success && twin.data.current_twin) {
+    const t = twin.data.current_twin;
+    const org = t.organ_indicators || {};
+    twinSummary.innerHTML = `
+      <div><strong>Synchronized:</strong> ${(t.synchronized_at||'').slice(0,19)} (${t.data_source})</div>
+      <div class="row g-2 mt-2">
+        ${Object.entries(org).map(([k, v]) => `
+          <div class="col-6"><div class="border rounded p-2">
+            <div class="text-uppercase fw-semibold">${k}</div>
+            <div>Status: <span class="badge bg-${v.status==='normal'?'success':v.status==='unknown'?'secondary':'warning'}">${v.status}</span></div>
+            <div class="text-muted" style="font-size:11px;">Source: ${v.source}</div>
+          </div></div>`).join("")}
+      </div>`;
+  }
+});
+</script>
+{% endblock %}

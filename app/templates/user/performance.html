@@ -1,0 +1,29 @@
+{% extends "_shell.html" %}
+{% block title %}Model Metrics — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
+{% block page_title %}Model Performance &amp; Accuracy Comparison{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3">
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead><tr><th>Model</th><th>Type</th><th>Algorithm</th><th>Active</th><th>Metrics</th></tr></thead>
+      <tbody id="mBody"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/user/metrics/active");
+  if (r.success) {
+    mBody.innerHTML = r.data.map(x => `
+      <tr>
+        <td>${x.model.name}</td><td>${x.model.model_type}</td><td>${x.model.algorithm}</td>
+        <td>${x.model.is_active ? '<span class="badge bg-success">Active</span>' : 'Ready'}</td>
+        <td class="small">${JSON.stringify(x.metrics)}</td>
+      </tr>`).join("");
+  }
+});
+</script>
+{% endblock %}

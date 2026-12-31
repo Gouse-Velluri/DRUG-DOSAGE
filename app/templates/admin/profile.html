@@ -1,0 +1,16 @@
+{% extends "_shell.html" %}
+{% block title %}Admin Profile — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}Admin Profile{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3"><pre id="admProfOut" class="small mb-0">Loading...</pre></div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/user/profile");
+  admProfOut.textContent = JSON.stringify(r.data, null, 2);
+});
+</script>
+{% endblock %}

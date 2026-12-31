@@ -1,0 +1,15 @@
+<aside class="sidebar">
+  <a class="brand" href="/dashboard"><i class="bi bi-capsule-pill"></i><span>MediDoseAI</span></a>
+  <nav>
+    <a class="{{ 'active' if active_page == 'dashboard' }}" href="/dashboard"><i class="bi bi-speedometer2"></i>Dashboard</a>
+    <a class="{{ 'active' if active_page == 'recommend' }}" href="/recommend"><i class="bi bi-cpu"></i>Predict &amp; Recommend</a>
+    <a class="{{ 'active' if active_page == 'bulk' }}" href="/recommend/bulk"><i class="bi bi-file-earmark-spreadsheet"></i>Batch Predict (SSE)</a>
+    <a class="{{ 'active' if active_page == 'history' }}" href="/history"><i class="bi bi-clock-history"></i>History &amp; Feedback</a>
+    <a class="{{ 'active' if active_page == 'shap' }}" href="/explain/shap"><i class="bi bi-bar-chart-steps"></i>SHAP Explorer</a>
+    <a class="{{ 'active' if active_page == 'performance' }}" href="/performance"><i class="bi bi-graph-up"></i>Model Metrics</a>
+    <a class="{{ 'active' if active_page == 'pe_charts' }}" href="/performance/pe-charts"><i class="bi bi-pie-chart"></i>PE Charts</a>
+    <a class="{{ 'active' if active_page == 'stats' }}" href="/stats"><i class="bi bi-activity"></i>My Stats</a>
+    <a class="{{ 'active' if active_page == 'profile' }}" href="/profile"><i class="bi bi-person-vcard"></i>Twin &amp; Reports</a>
+  </nav>
+  <button class="logout" type="button" onclick="doLogout()"><i class="bi bi-box-arrow-right"></i>Logout</button>
+</aside>

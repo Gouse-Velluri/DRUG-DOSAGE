@@ -1,0 +1,41 @@
+{% extends "_shell.html" %}
+{% block title %}Datasets — MediDoseAI Admin{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}Dataset Management{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3 mb-3">
+  <h6 class="fw-bold">Upload Clinical Dataset (CSV/XLSX/JSON)</h6>
+  <form id="dsForm" class="row g-2 small">
+    <div class="col-md-4"><input type="file" class="form-control form-control-sm" id="dsFile" required></div>
+    <div class="col-md-3"><input class="form-control form-control-sm" id="dsName" placeholder="Dataset Name"></div>
+    <div class="col-md-3"><select class="form-select form-select-sm" id="dsRole"><option value="train">train</option><option value="test">test</option></select></div>
+    <div class="col-md-2"><button class="btn btn-sm btn-primary w-100" type="submit">Upload</button></div>
+  </form>
+</div>
+<div class="card shadow-sm p-3">
+  <div class="table-responsive"><table class="table table-sm"><thead><tr><th>ID</th><th>Name</th><th>Rows</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody id="dsBody"></tbody></table></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadDs(){
+  const r = await API.request("/admin/datasets");
+  if (!r.success) return;
+  dsBody.innerHTML = r.data.items.map(d => `
+    <tr><td>#${d.id}</td><td>${d.name}</td><td>${d.rows}</td><td>${d.split_role}</td><td>${d.status}</td>
+    <td><button class="btn btn-xs btn-outline-primary" onclick="prep(${d.id})">Preprocess</button></td></tr>`).join("");
+}
+async function prep(id){
+  const r = await API.request(`/admin/datasets/${id}/preprocess`, { method: "POST", body: JSON.stringify({ cohort_key: "all" }) });
+  if (r.success) { showToast("Preprocessed!", "success"); loadDs(); }
+}
+dsForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(); fd.append("file", dsFile.files[0]); fd.append("name", dsName.value); fd.append("split_role", dsRole.value);
+  const r = await API.request("/admin/datasets/upload", { method: "POST", body: fd });
+  if (r.success) { showToast("Uploaded", "success"); loadDs(); }
+});
+document.addEventListener("DOMContentLoaded", loadDs);
+</script>
+{% endblock %}

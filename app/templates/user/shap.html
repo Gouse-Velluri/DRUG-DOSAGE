@@ -1,0 +1,18 @@
+{% extends "_shell.html" %}
+{% block title %}SHAP Explorer — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
+{% block page_title %}SHAP Explainability Explorer{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3"><div id="shapBox" class="small text-muted">Loading latest SHAP explanation...</div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/user/recommendations");
+  const item = r.success && r.data.items[0];
+  if (!item) { shapBox.textContent = "No predictions yet."; return; }
+  shapBox.innerHTML = `<h6>Latest: ${item.drug_name} (${item.recommended_dose} ${item.dose_unit})</h6>
+    <ul>${(item.shap_values?.top_features||[]).map(f=>`<li><strong>${f.feature}</strong>: ${f.shap} (${f.direction})</li>`).join("")}</ul>`;
+});
+</script>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "_shell.html" %}
+{% block title %}Live &amp; Twin Monitor — MediDoseAI Admin{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}Live Prediction &amp; Digital Twin Monitor{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3"><pre id="twOut" class="small mb-0">Loading...</pre></div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/admin/digital-twins");
+  twOut.textContent = JSON.stringify(r.data, null, 2);
+});
+</script>
+{% endblock %}

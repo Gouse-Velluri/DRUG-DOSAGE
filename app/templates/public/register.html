@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Register — MediDoseAI{% endblock %}
+{% block body %}
+<div class="auth-page">
+  <div class="auth-showcase">
+    <a class="auth-brand" href="/"><i class="bi bi-capsule-pill"></i><span>MediDoseAI</span></a>
+    <div class="auth-showcase-copy">
+      <span>Patient &amp; Clinician Onboarding</span>
+      <h1>Create Your Account</h1>
+      <p>Track longitudinal Digital Twin health profiles, upload medical reports, and inspect explainable dosage &amp; ADR assessments.</p>
+    </div>
+  </div>
+  <div class="auth-form-side">
+    <div class="auth-card auth-card-register">
+      <div class="auth-icon"><i class="bi bi-person-plus"></i></div>
+      <h2>Register</h2>
+      <p>Create a patient or clinician account</p>
+      <form id="regForm" class="grid-form">
+        <div><label>Full Name</label><input class="form-control" id="name" required></div>
+        <div><label>Email</label><input type="email" class="form-control" id="email" required></div>
+        <div><label>Mobile (10 digits)</label><input class="form-control" id="mobile" required></div>
+        <div><label>Password</label><input type="password" class="form-control" id="password" required></div>
+        <div class="grid-span"><button type="submit" class="btn btn-primary w-100">Create Account</button></div>
+      </form>
+      <div class="auth-links register-link"><span>Already registered?</span><a href="/login">Sign in</a></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById("regForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await API.request("/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ name: name.value, email: email.value, mobile: mobile.value, password: password.value })
+  });
+  if (r.success) { showToast("Registered! Please sign in.", "success"); setTimeout(() => location.href = "/login", 1000); }
+  else showToast(r.message || "Registration failed", "danger");
+});
+</script>
+{% endblock %}

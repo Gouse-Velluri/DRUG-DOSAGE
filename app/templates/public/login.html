@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Login — MediDoseAI{% endblock %}
+{% block body %}
+<div class="auth-page">
+  <div class="auth-showcase">
+    <a class="auth-brand" href="/"><i class="bi bi-capsule-pill"></i><span>MediDoseAI</span></a>
+    <div class="auth-showcase-copy">
+      <span>Explainable Healthcare AI</span>
+      <h1>Patient-Specific Modeling &amp; Safety</h1>
+      <p>Academic decision-support platform combining Digital Twin profiles, calibrated ADR screening, SHAP explanations, and RAG guideline citations.</p>
+    </div>
+  </div>
+  <div class="auth-form-side">
+    <div class="auth-card">
+      <div class="auth-icon"><i class="bi bi-shield-lock"></i></div>
+      <h2>Sign In</h2>
+      <p>Access your clinical or admin workspace</p>
+      <form id="loginForm">
+        <label>Email</label>
+        <div class="input-with-icon"><i class="bi bi-envelope"></i><input type="email" class="form-control" id="email" required></div>
+        <label>Password</label>
+        <div class="input-with-icon"><i class="bi bi-lock"></i><input type="password" class="form-control" id="password" required></div>
+        <button type="submit" class="btn btn-primary w-100">Sign In</button>
+      </form>
+      {% if demo_enabled %}
+      <div class="border-top pt-3 mt-3">
+        <div class="small text-muted mb-2 text-center">Demo Mode Quick Access</div>
+        <div class="d-flex gap-2">
+          <button class="btn btn-outline-primary btn-sm flex-fill" onclick="demoLogin('user')">Demo User</button>
+          <button class="btn btn-outline-dark btn-sm flex-fill" onclick="demoLogin('admin')">Demo Admin</button>
+        </div>
+      </div>
+      {% endif %}
+      <div class="auth-links">
+        <a href="/register">Create account</a>
+        <a href="/forgot-password">Forgot password?</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function saveAuth(data){
+  localStorage.setItem("medidose_token", data.access_token);
+  localStorage.setItem("medidose_user", JSON.stringify(data.user));
+  window.location.href = data.user.role === "admin" ? "/admin" : "/dashboard";
+}
+document.getElementById("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await API.request("/auth/login", { method: "POST", body: JSON.stringify({ email: email.value, password: password.value }) });
+  if (r.success) saveAuth(r.data);
+  else showToast(r.message || "Login failed", "danger");
+});
+async function demoLogin(role){
+  const r = await API.request("/auth/demo-login", { method: "POST", body: JSON.stringify({ role }) });
+  if (r.success) saveAuth(r.data);
+  else showToast(r.message || "Demo login failed", "danger");
+}
+</script>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}MediDoseAI — Explainable Generative Drug &amp; Dosage Platform{% endblock %}
+{% block body %}
+<div class="public-main">
+  <header class="public-header">
+    <a class="public-brand" href="/"><i class="bi bi-capsule-pill"></i><span>MediDoseAI</span></a>
+    <nav>
+      <a href="/login">Sign In</a>
+      <a class="nav-register" href="/register">Get Started</a>
+    </nav>
+  </header>
+  <section class="landing">
+    <div class="landing-overlay"></div>
+    <div class="landing-content">
+      <div class="landing-eyebrow"><i class="bi bi-shield-check"></i>Academic Decision-Support Prototype</div>
+      <h1>Explainable <strong>Digital Twin</strong> Drug &amp; Dosage AI</h1>
+      <p>Patient-specific dosage estimation, calibrated ADR risk prediction, SHAP attributions, and RAG clinical evidence with mandatory clinician safety gates.</p>
+      <div class="hero-actions">
+        <a href="/login" class="btn btn-primary">Launch Workspace</a>
+        <a href="/register" class="btn btn-outline-light">Create Account</a>
+      </div>
+      <div class="landing-features">
+        <div><i class="bi bi-layers"></i><span><strong>{{ stats.cohorts }} Cohorts</strong>{{ stats.datasets }} Clinical Datasets</span></div>
+        <div><i class="bi bi-cpu"></i><span><strong>{{ stats.models }} Ready Models</strong>6 ML Algorithms + Twin</span></div>
+        <div><i class="bi bi-activity"></i><span><strong>{{ stats.recommendations }} Predictions</strong>SHAP + RAG Grounded</span></div>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "_shell.html" %}
+{% block title %}Admin Dashboard — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}Admin Control Center{% endblock %}
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Users</div><div class="fs-3 fw-bold" id="aUsers">—</div></div></div>
+  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Datasets</div><div class="fs-3 fw-bold" id="aDs">—</div></div></div>
+  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Ready Models</div><div class="fs-3 fw-bold text-success" id="aModels">—</div></div></div>
+  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Escalated ADR Alerts</div><div class="fs-3 fw-bold text-danger" id="aEsc">—</div></div></div>
+</div>
+<div class="row g-3">
+  <div class="col-lg-6"><div class="card shadow-sm p-3"><h6 class="fw-bold">Cohort Activity</h6><canvas id="admCohortChart" height="140"></canvas></div></div>
+  <div class="col-lg-6"><div class="card shadow-sm p-3"><h6 class="fw-bold">Recent Audit Activity</h6><div id="actList" class="small"></div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/admin/dashboard");
+  if (!r.success) return;
+  const d = r.data;
+  aUsers.textContent = d.total_users; aDs.textContent = d.datasets;
+  aModels.textContent = d.ready_models; aEsc.textContent = d.escalated;
+  actList.innerHTML = (d.recent_activity||[]).map(a => `<div class="border-bottom py-1"><strong>${a.action}</strong> (${a.entity}) — ${a.at.slice(0,19)}</div>`).join("");
+  new Chart(admCohortChart, {
+    type: "doughnut",
+    data: { labels: Object.keys(d.cohort_breakdown||{}), datasets: [{ data: Object.values(d.cohort_breakdown||{}), backgroundColor: ["#2563EB","#059669","#7C3AED","#EA580C"] }] }
+  });
+});
+</script>
+{% endblock %}

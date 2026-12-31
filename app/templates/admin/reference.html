@@ -1,0 +1,16 @@
+{% extends "_shell.html" %}
+{% block title %}Reference Data — MediDoseAI Admin{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}Clinical Reference &amp; RAG Evidence ({{ section }}){% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3"><pre id="refOut" class="small mb-0">Loading...</pre></div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/meta/overview");
+  refOut.textContent = JSON.stringify(r.data, null, 2);
+});
+</script>
+{% endblock %}

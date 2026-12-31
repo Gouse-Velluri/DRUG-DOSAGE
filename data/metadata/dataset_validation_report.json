@@ -1,0 +1,113 @@
+{
+  "dataset_1": {
+    "dataset_name": "ADR-20K Primary Multi-Cohort Dataset",
+    "records": 15000,
+    "expected_records": 15000,
+    "features": 20,
+    "missing_values": 0,
+    "duplicate_records": 0,
+    "duplicate_ids": 0,
+    "cohort_distribution": {
+      "diabetes": 4577,
+      "hypertension": 4421,
+      "oncology": 3051,
+      "renal_impairment": 2951
+    },
+    "adr_distribution": {
+      "0": 11617,
+      "1": 3383
+    },
+    "dose_summary": {
+      "min": 5.0,
+      "max": 1897.54,
+      "mean": 382.16,
+      "std": 408.28
+    },
+    "checks": {
+      "exact_record_count": true,
+      "unique_patient_ids": true,
+      "no_duplicate_records": true,
+      "no_missing_values": true,
+      "valid_cohorts": true,
+      "valid_adr_classes": true,
+      "valid_age_range": true,
+      "valid_egfr_range": true,
+      "positive_doses": true
+    },
+    "status": "PASSED"
+  },
+  "dataset_2": {
+    "dataset_name": "ADR-20K Elderly & Renal-Impaired Cohort",
+    "records": 15000,
+    "expected_records": 15000,
+    "features": 20,
+    "missing_values": 0,
+    "duplicate_records": 0,
+    "duplicate_ids": 0,
+    "cohort_distribution": {
+      "renal_impairment": 5258,
+      "diabetes": 3786,
+      "hypertension": 3695,
+      "oncology": 2261
+    },
+    "adr_distribution": {
+      "1": 7790,
+      "0": 7210
+    },
+    "dose_summary": {
+      "min": 5.0,
+      "max": 1562.85,
+      "mean": 281.44,
+      "std": 303.59
+    },
+    "checks": {
+      "exact_record_count": true,
+      "unique_patient_ids": true,
+      "no_duplicate_records": true,
+      "no_missing_values": true,
+      "valid_cohorts": true,
+      "valid_adr_classes": true,
+      "valid_age_range": true,
+      "valid_egfr_range": true,
+      "positive_doses": true
+    },
+    "status": "PASSED"
+  },
+  "dataset_3": {
+    "dataset_name": "ADR-20K Pharmacogenomics Extended Dataset",
+    "records": 15000,
+    "expected_records": 15000,
+    "features": 20,
+    "missing_values": 0,
+    "duplicate_records": 0,
+    "duplicate_ids": 0,
+    "cohort_distribution": {
+      "oncology": 5229,
+      "hypertension": 3730,
+      "diabetes": 3036,
+      "renal_impairment": 3005
+    },
+    "adr_distribution": {
+      "0": 10476,
+      "1": 4524
+    },
+    "dose_summary": {
+      "min": 5.0,
+      "max": 1743.07,
+      "mean": 277.81,
+      "std": 344.75
+    },
+    "checks": {
+      "exact_record_count": true,
+      "unique_patient_ids": true,
+      "no_duplicate_records": true,
+      "no_missing_values": true,
+      "valid_cohorts": true,
+      "valid_adr_classes": true,
+      "valid_age_range": true,
+      "valid_egfr_range": true,
+      "positive_doses": true
+    },
+    "status": "PASSED"
+  }
+}

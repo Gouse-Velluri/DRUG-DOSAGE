@@ -1,0 +1,58 @@
+{% extends "_shell.html" %}
+{% block title %}History &amp; Feedback — MediDoseAI{% endblock %}
+{% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
+{% block page_title %}Recommendation History &amp; Patient Feedback{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3 mb-3">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h6 class="fw-bold mb-0">Prediction History</h6>
+    <a class="btn btn-sm btn-outline-primary" href="/api/user/recommendations/export">Export All CSV</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead><tr><th>ID</th><th>Cohort</th><th>Drug</th><th>Dose</th><th>ADR</th><th>Safety</th><th>Exports</th></tr></thead>
+      <tbody id="histBody"></tbody>
+    </table>
+  </div>
+</div>
+<div class="card shadow-sm p-3">
+  <h6 class="fw-bold mb-2">Submit Feedback on a Recommendation</h6>
+  <form id="fbForm" class="row g-2 small">
+    <div class="col-md-3"><label class="form-label">Recommendation ID</label><input type="number" class="form-control form-control-sm" id="fb_rec_id"></div>
+    <div class="col-md-2"><label class="form-label">Rating (1-5)</label><input type="number" min="1" max="5" class="form-control form-control-sm" id="fb_rating" value="5" required></div>
+    <div class="col-md-2"><label class="form-label">Clarity (1-5)</label><input type="number" min="1" max="5" class="form-control form-control-sm" id="fb_clarity" value="5"></div>
+    <div class="col-md-3 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" id="fb_incorrect"><label class="form-check-label">Report incorrect prediction</label></div></div>
+    <div class="col-12"><label class="form-label">Comments</label><textarea class="form-control form-control-sm" id="fb_comment" rows="2"></textarea></div>
+    <div class="col-12"><button class="btn btn-sm btn-primary" type="submit">Submit Feedback</button></div>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/user/recommendations");
+  if (r.success) {
+    histBody.innerHTML = r.data.items.map(x => `
+      <tr>
+        <td>#${x.id}</td><td>${x.cohort_key}</td><td>${x.drug_name}</td><td>${x.recommended_dose} ${x.dose_unit}</td>
+        <td>${(x.adr_probability*100).toFixed(1)}% (${x.adr_class})</td><td>${x.safety_status}</td>
+        <td><a class="btn btn-xs btn-outline-secondary" href="/api/recommendations/${x.id}/download?format=csv">CSV</a>
+            <a class="btn btn-xs btn-outline-primary" href="/api/recommendations/${x.id}/download?format=pdf">PDF</a></td>
+      </tr>`).join("");
+  }
+});
+fbForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const res = await API.request("/user/feedback", {
+    method: "POST",
+    body: JSON.stringify({
+      recommendation_id: fb_rec_id.value ? +fb_rec_id.value : null,
+      rating: +fb_rating.value, clarity_rating: +fb_clarity.value,
+      report_incorrect: fb_incorrect.checked, comment: fb_comment.value
+    })
+  });
+  if (res.success) { showToast("Feedback submitted!", "success"); fbForm.reset(); }
+  else showToast(res.message || "Error", "danger");
+});
+</script>
+{% endblock %}

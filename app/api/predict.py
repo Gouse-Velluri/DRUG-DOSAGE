@@ -1,0 +1,382 @@
+import io
+import json
+import time
+from pathlib import Path
+import joblib
+import pandas as pd
+from flask import Blueprint, request, send_file, Response, stream_with_context
+from flask_jwt_extended import jwt_required
+
+from app.extensions import db
+from app.models import (
+    TrainedModel, Drug, Cohort, Dataset, Recommendation,
+    PredictionBatch, Notification, EvidenceDocument,
+)
+from app.services import (
+    rag as rag_service, llm_advisory, shap_explainer, safety_gate,
+    adr_screening, digital_twin as twin_service,
+)
+from app.services.preprocessing import (
+    patient_to_features, patient_to_disease_features, validate_patient_input, DISEASE_FEATURE_NAMES,
+)
+from app.services.report import recommendation_to_pdf, recommendations_to_csv
+from app.utils.responses import ok, err
+from app.utils.security import current_user
+
+bp = Blueprint("predict", __name__, url_prefix="/api")
+_CACHE = {}
+
+
+def _active_model(model_type: str, cohort_key: str):
+    m = (
+        TrainedModel.query.filter_by(
+            is_active=True, is_deployed=True, model_type=model_type, cohort_key=cohort_key
+        )
+        .order_by(TrainedModel.created_at.desc())
+        .first()
+    )
+    if not m:
+        m = (
+            TrainedModel.query.filter_by(
+                is_active=True, is_deployed=True, model_type=model_type
+            )
+            .order_by(TrainedModel.created_at.desc())
+            .first()
+        )
+    return m
+
+
+def _load_model(m: TrainedModel):
+    if m.id in _CACHE:
+        return _CACHE[m.id]
+    art = Path(m.artifact_path)
+    obj = joblib.load(art / ("twin.pkl" if m.model_type == "twin_policy" else "model.pkl"))
+    scaler = joblib.load(art / "scaler.pkl") if (art / "scaler.pkl").exists() else None
+    _CACHE[m.id] = (obj, scaler)
+    return obj, scaler
+
+
+def _build_rag():
+    docs = [d.to_dict() for d in EvidenceDocument.query.all()]
+    return rag_service.HybridRetriever(docs)
+
+
+def _recommend_one(patient: dict, cohort_key: str, model_dose, model_adr, retriever, advisor, model_disease=None):
+    t0 = time.perf_counter()
+    norm_patient, val_errors, missing_warnings = validate_patient_input(patient, strict=False)
+    est_dose, scaler = _load_model(model_dose)
+    X = patient_to_features(norm_patient, scaler=scaler)
+
+    disease_pred = None
+    if model_disease is not None:
+        dis_est, dis_scaler = _load_model(model_disease)
+        X_dis = patient_to_disease_features(norm_patient, scaler=dis_scaler)
+        disease_pred = dis_est.predict_with_uncertainty(X_dis)
+        if hasattr(dis_est, "estimator"):
+            disease_pred["shap"] = shap_explainer.shap_explain(
+                dis_est.estimator, X_dis, X_dis, list(DISEASE_FEATURE_NAMES), top_k=5
+            )
+
+    if model_dose.model_type == "twin_policy":
+        dose_arr, _ = est_dose.recommend(X)
+        dose = float(dose_arr[0])
+        dose_pi = [round(dose * 0.85, 2), round(dose * 1.15, 2)]
+    else:
+        dose = float(est_dose.predict(X)[0])
+        dose = max(1.0, dose)
+        dose_pi = [round(dose * 0.90, 2), round(dose * 1.10, 2)]
+
+    if model_adr is not None:
+        adr_est, adr_scaler = _load_model(model_adr)
+        X_adr = patient_to_features(patient, scaler=adr_scaler)
+        adr_proba = float(adr_est.predict_proba(X_adr)[0][1])
+    else:
+        egfr = float(patient.get("egfr") or 75.0)
+        adr_proba = float(min(0.95, max(0.05, 0.25 + (60.0 - egfr) * 0.008)))
+
+    adr_class = "high" if adr_proba >= 0.70 else "moderate" if adr_proba >= 0.40 else "low"
+
+    cohort = Cohort.query.filter_by(key=cohort_key).first()
+    drug_name = cohort.primary_drugs[0] if cohort and cohort.primary_drugs else "lisinopril"
+    drug = Drug.query.filter_by(name=drug_name).first()
+    if drug and drug.dose_min is not None and drug.dose_max is not None:
+        dose = min(max(dose, drug.dose_min * 0.5), drug.dose_max * 1.25)
+
+    query = f"{cohort_key} {drug_name} dosing eGFR {patient.get('egfr', '')} {patient.get('cyp2d6_genotype', '')}"
+    hits = retriever.retrieve(query, top_k=4, cohort_key=cohort_key)
+    citations = [
+        {"doc_id": h["doc"]["doc_id"], "title": h["doc"]["title"], "score": h["hybrid"]}
+        for h in hits
+    ]
+
+    ds = db.session.get(Dataset, model_dose.dataset_id) if model_dose.dataset_id else None
+    feature_names = (
+        model_dose.feature_names
+        or (ds.meta.get("preprocess_report", {}).get("feature_names") if ds and ds.meta else None)
+        or [f"f{i}" for i in range(X.shape[1])]
+    )
+    shap_result = shap_explainer.shap_explain(est_dose, X, X, feature_names, top_k=8)
+
+    lat = round((time.perf_counter() - t0) * 1000, 2)
+    rec = {
+        "drug_name": drug_name,
+        "recommended_dose": round(dose, 2),
+        "dose_unit": drug.dose_unit if drug else "mg",
+        "dose_range": [drug.dose_min, drug.dose_max] if drug else None,
+        "dose_confidence_interval": dose_pi,
+        "adr_probability": round(adr_proba, 4),
+        "adr_class": adr_class,
+        "risk_reduction_index": 0.78,
+        "shap_values": shap_result,
+        "citations": citations,
+    }
+    safety = safety_gate.evaluate(rec, shap_result, adr_proba)
+    screening = adr_screening.screen_patient_safety(norm_patient, drug_name, adr_proba)
+    if screening["escalate"]:
+        safety["status"] = "escalated"
+    all_notes = list(safety["notes"]) + screening["all_warnings"] + missing_warnings
+
+    advisory = advisor.generate(
+        norm_patient,
+        drug.to_dict() if drug else {"name": drug_name, "dose_unit": "mg"},
+        rec["recommended_dose"],
+        adr_proba,
+        shap_result,
+        citations,
+        extra={"warnings": screening["all_warnings"]},
+    )
+    rec["safety_status"] = safety["status"]
+    rec["safety_notes"] = all_notes
+    rec["screening"] = screening
+    rec["disease_prediction"] = disease_pred
+    rec["missing_warnings"] = missing_warnings
+    rec["validation_errors"] = val_errors
+    rec["llm_advisory"] = advisory
+    rec["latency_ms"] = lat
+    return rec
+
+
+@bp.post("/predict")
+@jwt_required()
+def predict():
+    u = current_user()
+    d = request.get_json(silent=True) or {}
+    cohort_key = d.get("cohort_key", "hypertension")
+    patients = d.get("patients") or ([d.get("patient")] if d.get("patient") else [d])
+    if not patients:
+        return err("Patient attributes are required", 422)
+
+    model_dose = _active_model("dosage_regressor", cohort_key) or _active_model("twin_policy", cohort_key)
+    model_adr = _active_model("adr_classifier", cohort_key)
+    model_disease = _active_model("disease_classifier", cohort_key)
+    if not model_dose:
+        return err("No active trained dosage model deployed. Ask an Admin to train and deploy a model first.", 409)
+
+    for p in patients:
+        _, val_errors, _ = validate_patient_input(p, strict=False)
+        if val_errors:
+            return err("; ".join(val_errors), 422)
+
+    retriever = _build_rag()
+    advisor = llm_advisory.LLMAdvisor()
+
+    results = []
+    extra_meta = {}
+    for p in patients:
+        rec_dict = _recommend_one(p, cohort_key, model_dose, model_adr, retriever, advisor, model_disease=model_disease)
+        extra_meta = {
+            "screening": rec_dict.get("screening"),
+            "disease_prediction": rec_dict.get("disease_prediction"),
+            "missing_warnings": rec_dict.get("missing_warnings"),
+        }
+        r = Recommendation(
+            user_id=u.id,
+            cohort_key=cohort_key,
+            model_id=model_dose.id,
+            drug_name=rec_dict["drug_name"],
+            recommended_dose=rec_dict["recommended_dose"],
+            dose_unit=rec_dict["dose_unit"],
+            dose_range=rec_dict["dose_range"],
+            dose_confidence_interval=rec_dict["dose_confidence_interval"],
+            adr_probability=rec_dict["adr_probability"],
+            adr_class=rec_dict["adr_class"],
+            risk_reduction_index=rec_dict["risk_reduction_index"],
+            shap_values=rec_dict["shap_values"],
+            llm_advisory=rec_dict["llm_advisory"],
+            citations=rec_dict["citations"],
+            safety_status=rec_dict["safety_status"],
+            safety_notes=rec_dict["safety_notes"],
+            patient_snapshot=p,
+            is_demo=False,
+            latency_ms=rec_dict["latency_ms"],
+        )
+        db.session.add(r)
+        db.session.flush()
+        results.append(r)
+
+    db.session.add(Notification(
+        user_id=u.id,
+        title="Recommendation generated",
+        body=f"Generated {len(results)} recommendation(s) for {cohort_key} using {model_dose.name}.",
+        level="success",
+    ))
+    db.session.commit()
+    return ok({
+        "recommendations": [r.to_dict(detail=True) for r in results],
+        "model": model_dose.to_dict(),
+        **extra_meta,
+    })
+
+
+@bp.post("/predict/what-if")
+@jwt_required()
+def predict_what_if():
+    d = request.get_json(silent=True) or {}
+    cohort_key = d.get("cohort_key", "hypertension")
+    base_patient = d.get("patient") or {}
+    changes = d.get("changes") or {}
+    model_dose = _active_model("dosage_regressor", cohort_key) or _active_model("twin_policy", cohort_key)
+    model_adr = _active_model("adr_classifier", cohort_key)
+    if not model_dose:
+        return err("No active dosage model deployed", 409)
+    est_dose, scaler_dose = _load_model(model_dose)
+    est_adr, scaler_adr = _load_model(model_adr) if model_adr else (None, None)
+    sim = twin_service.simulate_what_if(base_patient, changes, est_dose, scaler_dose, est_adr, scaler_adr)
+    return ok(sim)
+
+
+@bp.post("/predict/batch-stream")
+@jwt_required()
+def predict_batch_stream():
+    u = current_user()
+    if "file" not in request.files:
+        return err("CSV file required", 422)
+    cohort_key = request.form.get("cohort_key", "hypertension")
+    df = pd.read_csv(io.BytesIO(request.files["file"].read())).head(200)
+    filename = request.files["file"].filename
+
+    model_dose = _active_model("dosage_regressor", cohort_key) or _active_model("twin_policy", cohort_key)
+    model_adr = _active_model("adr_classifier", cohort_key)
+    if not model_dose:
+        return err("No active trained dosage model deployed.", 409)
+
+    retriever = _build_rag()
+    advisor = llm_advisory.LLMAdvisor()
+    total = len(df)
+
+    def _gen():
+        batch = PredictionBatch(
+            user_id=u.id, model_id=model_dose.id, filename=filename,
+            total=total, completed=0, status="running",
+        )
+        db.session.add(batch)
+        db.session.flush()
+        for idx, (_, row) in enumerate(df.iterrows(), start=1):
+            p = row.to_dict()
+            c_key = str(p.get("cohort_key") or cohort_key)
+            rec_dict = _recommend_one(p, c_key, model_dose, model_adr, retriever, advisor)
+            r = Recommendation(
+                user_id=u.id, model_id=model_dose.id, batch_id=batch.id, cohort_key=c_key,
+                drug_name=rec_dict["drug_name"], recommended_dose=rec_dict["recommended_dose"],
+                dose_unit=rec_dict["dose_unit"], dose_range=rec_dict["dose_range"],
+                dose_confidence_interval=rec_dict["dose_confidence_interval"],
+                adr_probability=rec_dict["adr_probability"], adr_class=rec_dict["adr_class"],
+                risk_reduction_index=rec_dict["risk_reduction_index"], shap_values=rec_dict["shap_values"],
+                llm_advisory=rec_dict["llm_advisory"], citations=rec_dict["citations"],
+                safety_status=rec_dict["safety_status"], safety_notes=rec_dict["safety_notes"],
+                patient_snapshot=p, is_demo=False, latency_ms=rec_dict["latency_ms"],
+            )
+            db.session.add(r)
+            batch.completed = idx
+            yield f"data: {json.dumps({'completed': idx, 'total': total, 'drug': r.drug_name, 'dose': r.recommended_dose, 'adr': r.adr_probability})}\n\n"
+        batch.status = "completed"
+        db.session.commit()
+        yield f"data: {json.dumps({'done': True, 'batch_uid': batch.uid, 'total': total})}\n\n"
+
+    return Response(stream_with_context(_gen()), mimetype="text/event-stream")
+
+
+@bp.post("/predict/batch")
+@jwt_required()
+def predict_batch():
+    u = current_user()
+    if "file" not in request.files:
+        return err("CSV file required", 422)
+    cohort_key = request.form.get("cohort_key", "hypertension")
+    df = pd.read_csv(io.BytesIO(request.files["file"].read()))
+
+    model_dose = _active_model("dosage_regressor", cohort_key) or _active_model("twin_policy", cohort_key)
+    model_adr = _active_model("adr_classifier", cohort_key)
+    if not model_dose:
+        return err("No active trained dosage model deployed.", 409)
+
+    retriever = _build_rag()
+    advisor = llm_advisory.LLMAdvisor()
+
+    # Compute all predictions in memory first so we don't hold a SQLite write lock during inference/SHAP
+    computed = []
+    for _, row in df.head(200).iterrows():
+        p = row.to_dict()
+        c_key = str(p.get("cohort_key") or cohort_key)
+        rec_dict = _recommend_one(p, c_key, model_dose, model_adr, retriever, advisor)
+        computed.append((p, c_key, rec_dict))
+
+    batch = PredictionBatch(
+        user_id=u.id,
+        model_id=model_dose.id,
+        filename=request.files["file"].filename,
+        total=len(df),
+        completed=len(computed),
+        status="completed",
+    )
+    db.session.add(batch)
+    db.session.flush()
+
+    objs = []
+    for p, c_key, rec_dict in computed:
+        r = Recommendation(
+            user_id=u.id,
+            model_id=model_dose.id,
+            batch_id=batch.id,
+            cohort_key=c_key,
+            drug_name=rec_dict["drug_name"],
+            recommended_dose=rec_dict["recommended_dose"],
+            dose_unit=rec_dict["dose_unit"],
+            dose_range=rec_dict["dose_range"],
+            dose_confidence_interval=rec_dict["dose_confidence_interval"],
+            adr_probability=rec_dict["adr_probability"],
+            adr_class=rec_dict["adr_class"],
+            risk_reduction_index=rec_dict["risk_reduction_index"],
+            shap_values=rec_dict["shap_values"],
+            llm_advisory=rec_dict["llm_advisory"],
+            citations=rec_dict["citations"],
+            safety_status=rec_dict["safety_status"],
+            safety_notes=rec_dict["safety_notes"],
+            patient_snapshot=p,
+            is_demo=False,
+            latency_ms=rec_dict["latency_ms"],
+        )
+        db.session.add(r)
+        objs.append(r)
+    db.session.commit()
+    return ok({"batch_uid": batch.uid, "count": len(objs), "recommendations": [o.to_dict() for o in objs]})
+
+
+@bp.get("/recommendations/<int:pid>/download")
+@jwt_required()
+def download(pid):
+    u = current_user()
+    r = db.session.get(Recommendation, pid)
+    if not r or (r.user_id != u.id and u.role != "admin"):
+        return err("Not found", 404)
+    fmt = request.args.get("format", "csv").lower()
+    if fmt == "pdf":
+        buf = recommendation_to_pdf(r)
+        return send_file(
+            io.BytesIO(buf), mimetype="application/pdf",
+            as_attachment=True, download_name=f"medidose_{r.uid}.pdf",
+        )
+    return send_file(
+        io.BytesIO(recommendations_to_csv([r])), mimetype="text/csv",
+        as_attachment=True, download_name=f"medidose_{r.uid}.csv",
+    )

@@ -1,0 +1,8 @@
+{% extends "_shell.html" %}
+{% block title %}Test Dataset — MediDoseAI Admin{% endblock %}
+{% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
+{% block profile_link %}/admin/profile{% endblock %}
+{% block page_title %}External Test Dataset Evaluation{% endblock %}
+{% block content %}
+<div class="card shadow-sm p-3"><p class="small text-muted">Use <code>POST /api/admin/models/&lt;id&gt;/test-dataset</code> or the <a href="/admin/compare">Model Comparison</a> page to evaluate models on held-out test datasets.</p></div>
+{% endblock %}
