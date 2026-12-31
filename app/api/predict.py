@@ -27,23 +27,36 @@ bp = Blueprint("predict", __name__, url_prefix="/api")
 _CACHE = {}
 
 
+def _artifact_file(m: TrainedModel) -> Path | None:
+    if not m or not m.artifact_path:
+        return None
+    art = Path(m.artifact_path)
+    p = art / ("twin.pkl" if m.model_type == "twin_policy" else "model.pkl")
+    return p if p.exists() else None
+
+
 def _active_model(model_type: str, cohort_key: str):
-    m = (
+    candidates = (
         TrainedModel.query.filter_by(
             is_active=True, is_deployed=True, model_type=model_type, cohort_key=cohort_key
         )
         .order_by(TrainedModel.created_at.desc())
-        .first()
+        .all()
     )
-    if not m:
-        m = (
-            TrainedModel.query.filter_by(
-                is_active=True, is_deployed=True, model_type=model_type
-            )
-            .order_by(TrainedModel.created_at.desc())
-            .first()
+    for m in candidates:
+        if _artifact_file(m) is not None:
+            return m
+    fallback = (
+        TrainedModel.query.filter_by(
+            is_active=True, is_deployed=True, model_type=model_type
         )
-    return m
+        .order_by(TrainedModel.created_at.desc())
+        .all()
+    )
+    for m in fallback:
+        if _artifact_file(m) is not None:
+            return m
+    return None
 
 
 def _load_model(m: TrainedModel):
@@ -252,46 +265,50 @@ def predict_batch_stream():
     if "file" not in request.files:
         return err("CSV file required", 422)
     cohort_key = request.form.get("cohort_key", "hypertension")
-    df = pd.read_csv(io.BytesIO(request.files["file"].read())).head(200)
+    df = pd.read_csv(io.BytesIO(request.files["file"].read()))
     filename = request.files["file"].filename
 
     model_dose = _active_model("dosage_regressor", cohort_key) or _active_model("twin_policy", cohort_key)
     model_adr = _active_model("adr_classifier", cohort_key)
     if not model_dose:
-        return err("No active trained dosage model deployed.", 409)
+        return err("No active trained dosage model with valid artifact found. Please train & activate a model first.", 409)
 
     retriever = _build_rag()
     advisor = llm_advisory.LLMAdvisor()
     total = len(df)
 
     def _gen():
-        batch = PredictionBatch(
-            user_id=u.id, model_id=model_dose.id, filename=filename,
-            total=total, completed=0, status="running",
-        )
-        db.session.add(batch)
-        db.session.flush()
-        for idx, (_, row) in enumerate(df.iterrows(), start=1):
-            p = row.to_dict()
-            c_key = str(p.get("cohort_key") or cohort_key)
-            rec_dict = _recommend_one(p, c_key, model_dose, model_adr, retriever, advisor)
-            r = Recommendation(
-                user_id=u.id, model_id=model_dose.id, batch_id=batch.id, cohort_key=c_key,
-                drug_name=rec_dict["drug_name"], recommended_dose=rec_dict["recommended_dose"],
-                dose_unit=rec_dict["dose_unit"], dose_range=rec_dict["dose_range"],
-                dose_confidence_interval=rec_dict["dose_confidence_interval"],
-                adr_probability=rec_dict["adr_probability"], adr_class=rec_dict["adr_class"],
-                risk_reduction_index=rec_dict["risk_reduction_index"], shap_values=rec_dict["shap_values"],
-                llm_advisory=rec_dict["llm_advisory"], citations=rec_dict["citations"],
-                safety_status=rec_dict["safety_status"], safety_notes=rec_dict["safety_notes"],
-                patient_snapshot=p, is_demo=False, latency_ms=rec_dict["latency_ms"],
+        try:
+            batch = PredictionBatch(
+                user_id=u.id, model_id=model_dose.id, filename=filename,
+                total=total, completed=0, status="running",
             )
-            db.session.add(r)
-            batch.completed = idx
-            yield f"data: {json.dumps({'completed': idx, 'total': total, 'drug': r.drug_name, 'dose': r.recommended_dose, 'adr': r.adr_probability})}\n\n"
-        batch.status = "completed"
-        db.session.commit()
-        yield f"data: {json.dumps({'done': True, 'batch_uid': batch.uid, 'total': total})}\n\n"
+            db.session.add(batch)
+            db.session.flush()
+            for idx, (_, row) in enumerate(df.iterrows(), start=1):
+                p = row.to_dict()
+                c_key = str(p.get("cohort_key") or cohort_key)
+                rec_dict = _recommend_one(p, c_key, model_dose, model_adr, retriever, advisor)
+                r = Recommendation(
+                    user_id=u.id, model_id=model_dose.id, batch_id=batch.id, cohort_key=c_key,
+                    drug_name=rec_dict["drug_name"], recommended_dose=rec_dict["recommended_dose"],
+                    dose_unit=rec_dict["dose_unit"], dose_range=rec_dict["dose_range"],
+                    dose_confidence_interval=rec_dict["dose_confidence_interval"],
+                    adr_probability=rec_dict["adr_probability"], adr_class=rec_dict["adr_class"],
+                    risk_reduction_index=rec_dict["risk_reduction_index"], shap_values=rec_dict["shap_values"],
+                    llm_advisory=rec_dict["llm_advisory"], citations=rec_dict["citations"],
+                    safety_status=rec_dict["safety_status"], safety_notes=rec_dict["safety_notes"],
+                    patient_snapshot=p, is_demo=False, latency_ms=rec_dict["latency_ms"],
+                )
+                db.session.add(r)
+                batch.completed = idx
+                yield f"data: {json.dumps({'completed': idx, 'total': total, 'patient_id': p.get('patient_id', f'Row {idx}'), 'cohort': c_key, 'drug': r.drug_name, 'dose': r.recommended_dose, 'adr': r.adr_probability, 'adr_class': r.adr_class, 'safety_status': r.safety_status})}\n\n"
+            batch.status = "completed"
+            db.session.commit()
+            yield f"data: {json.dumps({'done': True, 'batch_uid': batch.uid, 'total': total})}\n\n"
+        except Exception as exc:
+            db.session.rollback()
+            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
 
     return Response(stream_with_context(_gen()), mimetype="text/event-stream")
 

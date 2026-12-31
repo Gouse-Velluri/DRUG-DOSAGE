@@ -227,9 +227,82 @@ def seed_demo_user_predictions(user_id: int):
     db.session.commit()
 
 
+def ensure_baseline_models(admin_id: int):
+    """Deactivate stale model rows missing artifacts on disk, and train fast baseline models if none active."""
+    import time
+    import joblib
+    from sklearn.model_selection import train_test_split
+    from sklearn.metrics import mean_absolute_error, r2_score, accuracy_score, roc_auc_score
+    from app.models import TrainedModel
+    from app.services import preprocessing, dosage_model, adr_model
+
+    # 1. Deactivate any model whose artifact file is missing on disk
+    for m in TrainedModel.query.filter_by(is_active=True).all():
+        art = Path(m.artifact_path) if m.artifact_path else None
+        fname = "twin.pkl" if m.model_type == "twin_policy" else "model.pkl"
+        if not art or not (art / fname).exists():
+            m.is_active = False
+            m.is_deployed = False
+    db.session.commit()
+
+    has_dose = any(
+        m.artifact_path and (Path(m.artifact_path) / "model.pkl").exists()
+        for m in TrainedModel.query.filter_by(model_type="dosage_regressor", is_active=True).all()
+    )
+    has_adr = any(
+        m.artifact_path and (Path(m.artifact_path) / "model.pkl").exists()
+        for m in TrainedModel.query.filter_by(model_type="adr_classifier", is_active=True).all()
+    )
+    if has_dose and has_adr:
+        return
+
+    ds = Dataset.query.order_by(Dataset.id.asc()).first()
+    if not ds or not ds.file_path or not Path(ds.file_path).exists():
+        return
+
+    df = preprocessing.load_dataset(ds.file_path).head(3000)
+    X, y_dose, y_adr, _, feature_names, scaler, report = preprocessing.preprocess_clinical(df, "all")
+    art_root = Path(current_app.config["ARTIFACT_DIR"])
+    art_root.mkdir(parents=True, exist_ok=True)
+
+    if not has_dose:
+        X_tr, X_te, y_tr, y_te = train_test_split(X, y_dose, test_size=0.2, random_state=42)
+        est = dosage_model.DOSAGE_ZOO["ridge"]().fit(X_tr, y_tr)
+        y_pred = est.predict(X_te)
+        art = art_root / f"baseline_dose_{int(time.time())}"
+        art.mkdir(parents=True, exist_ok=True)
+        joblib.dump(scaler, art / "scaler.pkl")
+        joblib.dump(est, art / "model.pkl")
+        db.session.add(TrainedModel(
+            name="dosage_regressor/ridge-baseline", model_type="dosage_regressor", algorithm="ridge",
+            cohort_key="hypertension", dataset_id=ds.id, artifact_path=str(art),
+            metrics={"mae": round(float(mean_absolute_error(y_te, y_pred)), 4), "r2": round(float(r2_score(y_te, y_pred)), 4)},
+            feature_names=feature_names, status="ready", is_deployed=True, is_active=True, trained_by=admin_id,
+        ))
+
+    if not has_adr:
+        X_tr, X_te, y_tr, y_te = train_test_split(X, y_adr, test_size=0.2, random_state=42, stratify=y_adr)
+        est = adr_model.ADR_ZOO["logreg"]().fit(X_tr, y_tr)
+        y_pred = est.predict(X_te)
+        y_proba = est.predict_proba(X_te)[:, 1]
+        art = art_root / f"baseline_adr_{int(time.time())}"
+        art.mkdir(parents=True, exist_ok=True)
+        joblib.dump(scaler, art / "scaler.pkl")
+        joblib.dump(est, art / "model.pkl")
+        db.session.add(TrainedModel(
+            name="adr_classifier/logreg-baseline", model_type="adr_classifier", algorithm="logreg",
+            cohort_key="hypertension", dataset_id=ds.id, artifact_path=str(art),
+            metrics={"accuracy": round(float(accuracy_score(y_te, y_pred)), 4), "auc_roc": round(float(roc_auc_score(y_te, y_proba)), 4)},
+            feature_names=feature_names, status="ready", is_deployed=True, is_active=True, trained_by=admin_id,
+        ))
+
+    db.session.commit()
+
+
 def run_full_seed():
     acct = seed_demo_accounts()
     seed_clinical_reference_data()
     seed_generated_datasets(acct["admin_id"])
     seed_demo_user_predictions(acct["user_id"])
+    ensure_baseline_models(acct["admin_id"])
     return acct

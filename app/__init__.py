@@ -101,8 +101,12 @@ def create_app(config_class=BaseConfig):
         db.create_all()
         if app.config.get("ENABLE_DEMO_MODE", False) and not app.config.get("TESTING", False):
             from app.models import User
+            from app.services.seeder import run_full_seed, ensure_baseline_models
             if User.query.count() == 0:
-                from app.services.seeder import run_full_seed
                 run_full_seed()
+            else:
+                admin = User.query.filter_by(role="admin").first()
+                if admin:
+                    ensure_baseline_models(admin.id)
 
     return app

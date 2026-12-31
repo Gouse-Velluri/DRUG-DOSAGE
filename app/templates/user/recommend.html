@@ -4,13 +4,26 @@
 {% block page_title %}Patient-Specific Drug &amp; Dosage Recommendation{% endblock %}
 {% block content %}
 {% if mode == 'bulk' %}
-<div class="card shadow-sm p-4">
-  <h5 class="fw-bold mb-2">Batch CSV Prediction (Real-Time SSE Progress)</h5>
-  <p class="small text-muted">Upload a patient CSV file. Each record is processed by the deployed ML models and streamed live.</p>
-  <form id="batchForm" class="row g-3">
+<style>
+  @keyframes slideInRow { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes pulseDot { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.4; transform:scale(1.35); } }
+  .sse-row { animation: slideInRow .25s ease-out; }
+  .pulse-dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:#16a34a; animation: pulseDot 1s infinite; }
+</style>
+<div class="panel mb-3">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <div>
+      <h5 class="fw-bold mb-1">Batch CSV Prediction (Real-Time SSE + Live Graphs)</h5>
+      <p class="small text-muted mb-0">Upload a patient CSV file. Every record is processed by the deployed ML models and streamed live with animations and charts.</p>
+    </div>
+    <span id="liveBadge" class="badge bg-success-subtle text-success px-3 py-2" style="display:none;">
+      <span class="pulse-dot me-2"></span>Streaming Predictions...
+    </span>
+  </div>
+  <form id="batchForm" class="row g-3 mt-1">
     <div class="col-md-4">
-      <label class="form-label">Default Cohort</label>
-      <select class="form-select" id="batchCohort">
+      <label class="form-label small fw-semibold">Default Cohort</label>
+      <select class="form-select form-select-sm" id="batchCohort">
         <option value="hypertension">Hypertension</option>
         <option value="diabetes">Diabetes</option>
         <option value="oncology">Oncology</option>
@@ -18,21 +31,47 @@
       </select>
     </div>
     <div class="col-md-6">
-      <label class="form-label">Patient CSV File</label>
-      <input type="file" class="form-control" id="batchFile" accept=".csv" required>
+      <label class="form-label small fw-semibold">Patient CSV File</label>
+      <input type="file" class="form-control form-control-sm" id="batchFile" accept=".csv" required>
     </div>
     <div class="col-md-2 d-flex align-items-end">
-      <button class="btn btn-primary w-100" type="submit">Run Batch</button>
+      <button class="btn btn-primary btn-sm w-100 fw-semibold" type="submit">Run SSE Batch</button>
     </div>
   </form>
-  <div class="progress mt-3" style="height:22px; display:none;" id="batchProgWrap">
-    <div class="progress-bar progress-bar-striped progress-bar-animated" id="batchProgBar" style="width:0%">0%</div>
+  <div class="progress mt-3" style="height:24px; display:none;" id="batchProgWrap">
+    <div class="progress-bar progress-bar-striped progress-bar-animated fw-semibold" id="batchProgBar" style="width:0%">0%</div>
   </div>
-  <div class="table-responsive mt-3">
-    <table class="table table-sm" id="batchTable" style="display:none;">
-      <thead><tr><th>#</th><th>Drug</th><th>Dose (mg)</th><th>ADR Prob</th></tr></thead>
-      <tbody></tbody>
-    </table>
+</div>
+
+<div id="batchLiveArea" style="display:none;">
+  <div class="row g-3 mb-3">
+    <div class="col-md-3"><div class="stat-card"><i class="bi bi-check2-circle"></i><div><span>Processed</span><strong id="bCount">0 / 0</strong></div></div></div>
+    <div class="col-md-3"><div class="stat-card"><i class="bi bi-capsule"></i><div><span>Avg Dose (mg)</span><strong id="bAvgDose">0</strong></div></div></div>
+    <div class="col-md-3"><div class="stat-card"><i class="bi bi-exclamation-triangle text-danger"></i><div><span>High ADR / Escalated</span><strong id="bHighAdr">0</strong></div></div></div>
+    <div class="col-md-3"><div class="stat-card"><i class="bi bi-activity"></i><div><span>Latest Drug</span><strong id="bLatestDrug">—</strong></div></div></div>
+  </div>
+  <div class="row g-3">
+    <div class="col-lg-7">
+      <div class="panel h-100">
+        <h6 class="fw-bold mb-2">Live Streamed Patient Predictions</h6>
+        <div class="table-responsive" style="max-height:420px; overflow:auto;">
+          <table class="table table-sm align-middle" id="batchTable">
+            <thead><tr><th>#</th><th>Patient</th><th>Cohort</th><th>Drug</th><th>Dose</th><th>ADR</th><th>Safety</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="panel mb-3">
+        <h6 class="fw-bold mb-2">Live Predicted Dose &amp; ADR Trend</h6>
+        <canvas id="batchTrendChart" height="160"></canvas>
+      </div>
+      <div class="panel">
+        <h6 class="fw-bold mb-2">Live ADR Risk Distribution</h6>
+        <canvas id="batchAdrChart" height="150"></canvas>
+      </div>
+    </div>
   </div>
 </div>
 {% else %}
@@ -160,32 +199,102 @@ if (pForm) {
 
 const bForm = document.getElementById("batchForm");
 if (bForm) {
+  let trendChart = null, adrChart = null;
   bForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData();
     fd.append("cohort_key", batchCohort.value);
     fd.append("file", batchFile.files[0]);
     batchProgWrap.style.display = "flex";
-    batchTable.style.display = "table";
+    batchLiveArea.style.display = "block";
+    liveBadge.style.display = "inline-flex";
     const tbody = batchTable.querySelector("tbody");
     tbody.innerHTML = "";
+
+    let doseSum = 0, highCount = 0;
+    const riskCounts = { low: 0, moderate: 0, high: 0 };
+    if (trendChart) trendChart.destroy();
+    if (adrChart) adrChart.destroy();
+
+    trendChart = new Chart(batchTrendChart, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "Dose (mg)", data: [], borderColor: "#2563eb", backgroundColor: "rgba(37,99,235,0.12)", tension: 0.3, yAxisID: "y" },
+          { label: "ADR %", data: [], borderColor: "#dc2626", backgroundColor: "rgba(220,38,38,0.12)", tension: 0.3, yAxisID: "y1" }
+        ]
+      },
+      options: { animation: false, scales: { y: { position: "left" }, y1: { position: "right", min: 0, max: 100, grid: { drawOnChartArea: false } } } }
+    });
+    adrChart = new Chart(batchAdrChart, {
+      type: "doughnut",
+      data: { labels: ["Low", "Moderate", "High"], datasets: [{ data: [0, 0, 0], backgroundColor: ["#16a34a", "#f59e0b", "#dc2626"] }] },
+      options: { animation: { duration: 150 } }
+    });
+
     const token = localStorage.getItem("medidose_token");
     const res = await fetch("/api/predict/batch-stream", {
       method: "POST", body: fd, headers: token ? { Authorization: `Bearer ${token}` } : {}
     });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      liveBadge.style.display = "none";
+      showToast(errJson.message || "Batch prediction failed", "danger");
+      return;
+    }
+
     const reader = res.body.getReader();
     const dec = new TextDecoder();
+    let buffer = "";
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      for (const line of dec.decode(value).split("\n")) {
+      buffer += dec.decode(value, { stream: true });
+      const parts = buffer.split("\n");
+      buffer = parts.pop() || "";
+      for (const line of parts) {
         if (!line.startsWith("data: ")) continue;
         const ev = JSON.parse(line.slice(6));
-        if (ev.done) { showToast(`Batch complete (${ev.total} records)`, "success"); continue; }
-        const pct = Math.round((ev.completed / ev.total) * 100);
+        if (ev.error) { showToast(ev.error, "danger"); liveBadge.style.display = "none"; continue; }
+        if (ev.done) {
+          liveBadge.style.display = "none";
+          showToast(`Batch complete (${ev.total} records)`, "success");
+          continue;
+        }
+        const pct = Math.round((ev.completed / Math.max(ev.total, 1)) * 100);
         batchProgBar.style.width = pct + "%";
         batchProgBar.textContent = `${ev.completed}/${ev.total} (${pct}%)`;
-        tbody.insertAdjacentHTML("beforeend", `<tr><td>${ev.completed}</td><td>${ev.drug}</td><td>${ev.dose}</td><td>${(ev.adr*100).toFixed(1)}%</td></tr>`);
+
+        doseSum += Number(ev.dose || 0);
+        if (ev.adr_class === "high" || ev.safety_status === "escalated") highCount++;
+        riskCounts[ev.adr_class || "low"] = (riskCounts[ev.adr_class || "low"] || 0) + 1;
+
+        bCount.textContent = `${ev.completed} / ${ev.total}`;
+        bAvgDose.textContent = (doseSum / ev.completed).toFixed(1);
+        bHighAdr.textContent = highCount;
+        bLatestDrug.textContent = (ev.drug || "—").toUpperCase();
+
+        tbody.insertAdjacentHTML("afterbegin", `
+          <tr class="sse-row">
+            <td>${ev.completed}</td><td>${ev.patient_id}</td><td>${ev.cohort}</td>
+            <td class="fw-semibold">${ev.drug}</td><td>${ev.dose} mg</td>
+            <td><span class="badge bg-${ev.adr_class==='high'?'danger':ev.adr_class==='moderate'?'warning':'success'}">${(ev.adr*100).toFixed(1)}%</span></td>
+            <td><span class="badge bg-${ev.safety_status==='escalated'?'danger':'success'}">${ev.safety_status}</span></td>
+          </tr>`);
+
+        if (trendChart.data.labels.length >= 40) {
+          trendChart.data.labels.shift();
+          trendChart.data.datasets[0].data.shift();
+          trendChart.data.datasets[1].data.shift();
+        }
+        trendChart.data.labels.push(`#${ev.completed}`);
+        trendChart.data.datasets[0].data.push(ev.dose);
+        trendChart.data.datasets[1].data.push(Number((ev.adr * 100).toFixed(1)));
+        trendChart.update("none");
+
+        adrChart.data.datasets[0].data = [riskCounts.low, riskCounts.moderate, riskCounts.high];
+        adrChart.update("none");
       }
     }
   });
