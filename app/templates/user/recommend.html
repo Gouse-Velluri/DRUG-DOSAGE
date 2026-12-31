@@ -45,9 +45,10 @@
 
 <div id="batchLiveArea" style="display:none;">
   <div class="row g-3 mb-3">
-    <div class="col-md-3"><div class="stat-card"><i class="bi bi-check2-circle"></i><div><span>Processed</span><strong id="bCount">0 / 0</strong></div></div></div>
-    <div class="col-md-3"><div class="stat-card"><i class="bi bi-capsule"></i><div><span>Avg Dose (mg)</span><strong id="bAvgDose">0</strong></div></div></div>
-    <div class="col-md-3"><div class="stat-card"><i class="bi bi-exclamation-triangle text-danger"></i><div><span>High ADR / Escalated</span><strong id="bHighAdr">0</strong></div></div></div>
+    <div class="col-md-3"><div class="stat-card"><i class="bi bi-check2-circle"></i><div><span>Processed (Saved)</span><strong id="bCount">0 / 0</strong></div></div></div>
+    <div class="col-md-2"><div class="stat-card"><i class="bi bi-stopwatch"></i><div><span>Elapsed / Left</span><strong id="bTimer" style="font-size:16px;">0.0s / —</strong></div></div></div>
+    <div class="col-md-2"><div class="stat-card"><i class="bi bi-capsule"></i><div><span>Avg Dose (mg)</span><strong id="bAvgDose">0</strong></div></div></div>
+    <div class="col-md-2"><div class="stat-card"><i class="bi bi-exclamation-triangle text-danger"></i><div><span>High ADR</span><strong id="bHighAdr">0</strong></div></div></div>
     <div class="col-md-3"><div class="stat-card"><i class="bi bi-activity"></i><div><span>Latest Drug</span><strong id="bLatestDrug">—</strong></div></div></div>
   </div>
   <div class="row g-3">
@@ -296,21 +297,20 @@ if (bForm) {
         if (ev.error) { showToast(ev.error, "danger"); liveBadge.style.display = "none"; continue; }
         if (ev.done) {
           liveBadge.style.display = "none";
-          showToast(`Batch complete (${ev.total} records)`, "success");
+          if (ev.elapsed_s !== undefined) bTimer.textContent = `${ev.elapsed_s}s / 0.0s`;
+          showToast(`Batch complete & saved (${ev.total} records in ${ev.elapsed_s ?? '?'}s)`, "success");
           continue;
         }
         const pct = Math.round((ev.completed / Math.max(ev.total, 1)) * 100);
         batchProgBar.style.width = pct + "%";
         batchProgBar.textContent = `${ev.completed}/${ev.total} (${pct}%)`;
 
-        doseSum += Number(ev.dose || 0);
-        if (ev.adr_class === "high" || ev.safety_status === "escalated") highCount++;
-        riskCounts[ev.adr_class || "low"] = (riskCounts[ev.adr_class || "low"] || 0) + 1;
-
         bCount.textContent = `${ev.completed} / ${ev.total}`;
-        bAvgDose.textContent = (doseSum / ev.completed).toFixed(1);
-        bHighAdr.textContent = highCount;
+        bTimer.textContent = `${ev.elapsed_s ?? 0}s / ${ev.eta_s ?? 0}s`;
+        bAvgDose.textContent = ev.avg_dose ?? 0;
+        bHighAdr.textContent = ev.high_adr_count ?? 0;
         bLatestDrug.textContent = (ev.drug || "—").toUpperCase();
+        const rc = ev.risk_counts || { low: 0, moderate: 0, high: 0 };
 
         tbody.insertAdjacentHTML("afterbegin", `
           <tr class="sse-row">
@@ -331,7 +331,7 @@ if (bForm) {
         trendChart.data.datasets[1].data.push(Number((ev.adr * 100).toFixed(1)));
         trendChart.update("none");
 
-        adrChart.data.datasets[0].data = [riskCounts.low, riskCounts.moderate, riskCounts.high];
+        adrChart.data.datasets[0].data = [rc.low, rc.moderate, rc.high];
         adrChart.update("none");
       }
     }

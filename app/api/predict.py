@@ -328,8 +328,14 @@ def predict_batch_stream():
             batch_id = batch.id
             batch_uid = batch.uid
 
+            t_stream0 = time.perf_counter()
             records = df.to_dict(orient="records")
             chunk = []
+            dose_sum = 0.0
+            low_cnt = 0
+            mod_cnt = 0
+            high_cnt = 0
+            esc_cnt = 0
             for idx, p in enumerate(records, start=1):
                 c_key = str(p.get("cohort_key") or cohort_key)
                 c_obj = cohorts_map.get(c_key)
@@ -345,6 +351,16 @@ def predict_batch_stream():
                 adr_p = round(float(adr_preds[idx - 1]), 4)
                 adr_cls = "high" if adr_p >= 0.70 else "moderate" if adr_p >= 0.40 else "low"
                 safety_status = "escalated" if adr_p >= 0.70 else "approved"
+
+                dose_sum += dose
+                if adr_cls == "high":
+                    high_cnt += 1
+                elif adr_cls == "moderate":
+                    mod_cnt += 1
+                else:
+                    low_cnt += 1
+                if safety_status == "escalated":
+                    esc_cnt += 1
 
                 top_shap = []
                 if coef is not None:
@@ -392,11 +408,15 @@ def predict_batch_stream():
                     chunk.clear()
 
                 if idx % emit_step == 0 or idx == total:
-                    yield f"data: {json.dumps({'completed': idx, 'total': total, 'patient_id': p.get('patient_id', f'Row {idx}'), 'cohort': c_key, 'drug': d_name, 'dose': dose, 'adr': adr_p, 'adr_class': adr_cls, 'safety_status': safety_status})}\n\n"
+                    elapsed = round(time.perf_counter() - t_stream0, 2)
+                    rate = idx / max(elapsed, 0.001)
+                    eta = round((total - idx) / max(rate, 0.001), 1)
+                    yield f"data: {json.dumps({'completed': idx, 'total': total, 'elapsed_s': elapsed, 'eta_s': eta, 'avg_dose': round(dose_sum / idx, 2), 'high_adr_count': esc_cnt, 'risk_counts': {'low': low_cnt, 'moderate': mod_cnt, 'high': high_cnt}, 'patient_id': p.get('patient_id', f'Row {idx}'), 'cohort': c_key, 'drug': d_name, 'dose': dose, 'adr': adr_p, 'adr_class': adr_cls, 'safety_status': safety_status})}\n\n"
 
             db.session.query(PredictionBatch).filter_by(id=batch_id).update({"status": "completed", "completed": total})
             db.session.commit()
-            yield f"data: {json.dumps({'done': True, 'batch_uid': batch_uid, 'total': total})}\n\n"
+            total_elapsed = round(time.perf_counter() - t_stream0, 2)
+            yield f"data: {json.dumps({'done': True, 'batch_uid': batch_uid, 'total': total, 'elapsed_s': total_elapsed})}\n\n"
         except Exception as exc:
             db.session.rollback()
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
