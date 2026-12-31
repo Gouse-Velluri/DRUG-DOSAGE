@@ -16,6 +16,8 @@ def _short_path(p: Path) -> Path:
 
 
 BASE_DIR = _short_path(Path(__file__).resolve().parent.parent)
+IS_VERCEL = bool(os.getenv("VERCEL"))
+RUNTIME_DIR = Path("/tmp/medidose") if IS_VERCEL else BASE_DIR
 
 
 class BaseConfig:
@@ -26,7 +28,7 @@ class BaseConfig:
     JWT_COOKIE_CSRF_PROTECT = False
 
     SQLALCHEMY_DATABASE_URI = os.getenv(
-        "DATABASE_URL", f"sqlite:///{(BASE_DIR / 'medidose.db').as_posix()}"
+        "DATABASE_URL", f"sqlite:///{(RUNTIME_DIR / 'medidose.db').as_posix()}"
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = (
@@ -35,8 +37,8 @@ class BaseConfig:
         else {}
     )
 
-    DATASET_DIR = str(BASE_DIR / "ml" / "datasets")
-    ARTIFACT_DIR = str(BASE_DIR / "ml" / "artifacts")
+    DATASET_DIR = str(RUNTIME_DIR / "ml" / "datasets")
+    ARTIFACT_DIR = str(RUNTIME_DIR / "ml" / "artifacts")
     GENERATED_DATA_DIR = str(BASE_DIR / "data" / "generated")
 
     COHORTS = ["hypertension", "diabetes", "oncology", "renal_impairment"]
