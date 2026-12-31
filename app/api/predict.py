@@ -432,6 +432,83 @@ def ai_generate_summary():
     return ok({"summary": ai_text, "backend": "groq" if advisor.groq_key else "template"})
 
 
+@bp.post("/ai/generate-patient")
+@jwt_required()
+def ai_generate_patient():
+    """Use Groq AI to generate a realistic 22-field synthetic patient profile for testing/demo."""
+    d = request.get_json(silent=True) or {}
+    cohort_key = d.get("cohort_key", "hypertension")
+    scenario = (d.get("scenario") or f"realistic {cohort_key} clinical case").strip()
+    advisor = llm_advisory.LLMAdvisor()
+
+    defaults = {
+        "hypertension": {
+            "patient_id": "PT-HTN-104", "cohort_key": "hypertension", "age": 67, "sex": "M",
+            "height_cm": 174, "weight_kg": 86, "systolic": 158, "diastolic": 94,
+            "egfr": 52, "creatinine": 1.45, "alt": 31, "ast": 29, "hba1c": 6.0, "blood_glucose": 108,
+            "comorbidities": ["hypertension", "stage 3a ckd"], "current_medications": ["ibuprofen", "atorvastatin"],
+            "allergies": ["sulfa"], "cyp2d6_genotype": "*1/*4", "cyp2c19_genotype": "*1/*1",
+            "previous_diseases": ["hypertension"], "previous_adrs": ["ankle edema on amlodipine"],
+            "clinical_history": "Longstanding essential hypertension with mild renal decline and NSAID use.",
+        },
+        "diabetes": {
+            "patient_id": "PT-DM-208", "cohort_key": "diabetes", "age": 59, "sex": "F",
+            "height_cm": 162, "weight_kg": 79, "systolic": 134, "diastolic": 84,
+            "egfr": 44, "creatinine": 1.55, "alt": 38, "ast": 34, "hba1c": 8.7, "blood_glucose": 196,
+            "comorbidities": ["type 2 diabetes", "hypertension"], "current_medications": ["furosemide"],
+            "allergies": ["penicillin"], "cyp2d6_genotype": "*1/*1", "cyp2c19_genotype": "*1/*2",
+            "previous_diseases": ["prediabetes", "dyslipidemia"], "previous_adrs": ["gi upset"],
+            "clinical_history": "Suboptimal glycemic control on oral therapy with moderate renal impairment.",
+        },
+        "oncology": {
+            "patient_id": "PT-ONC-312", "cohort_key": "oncology", "age": 63, "sex": "M",
+            "height_cm": 176, "weight_kg": 71, "systolic": 122, "diastolic": 76,
+            "egfr": 64, "creatinine": 1.15, "alt": 46, "ast": 42, "hba1c": 5.7, "blood_glucose": 102,
+            "comorbidities": ["nsclc", "mild anemia"], "current_medications": ["atorvastatin"],
+            "allergies": ["none"], "cyp2d6_genotype": "*4/*4", "cyp2c19_genotype": "*1/*4",
+            "previous_diseases": ["pneumonia"], "previous_adrs": ["neutropenia"],
+            "clinical_history": "Poor CYP2D6 metabolizer scheduled for platinum-based chemotherapy.",
+        },
+        "renal_impairment": {
+            "patient_id": "PT-REN-419", "cohort_key": "renal_impairment", "age": 74, "sex": "F",
+            "height_cm": 158, "weight_kg": 64, "systolic": 146, "diastolic": 86,
+            "egfr": 26, "creatinine": 2.45, "alt": 24, "ast": 25, "hba1c": 6.4, "blood_glucose": 118,
+            "comorbidities": ["ckd stage 4", "neuropathy"], "current_medications": ["morphine", "furosemide"],
+            "allergies": ["acei"], "cyp2d6_genotype": "*1/*4", "cyp2c19_genotype": "*1/*1",
+            "previous_diseases": ["acute kidney injury"], "previous_adrs": ["dizziness"],
+            "clinical_history": "Elderly patient with CKD stage 4 and neuropathic pain.",
+        },
+    }
+    fallback = defaults.get(cohort_key, defaults["hypertension"])
+
+    prompt = (
+        f"Return ONLY a valid JSON object (no markdown) for a synthetic clinical case: '{scenario}' in cohort '{cohort_key}'.\n"
+        "Required keys: patient_id (string), age (int 25-88), sex ('M' or 'F'), height_cm (number), weight_kg (number), "
+        "systolic (number), diastolic (number), egfr (number 15-115), creatinine (number 0.6-4.0), alt (number 12-140), "
+        "ast (number 12-140), hba1c (number 4.8-11.5), blood_glucose (number 75-300), comorbidities (array of strings), "
+        "current_medications (array from ['ibuprofen','furosemide','spironolactone','morphine','atorvastatin']), "
+        "allergies (array of strings), cyp2d6_genotype (one of '*1/*1','*1/*2','*1/*4','*2/*2','*4/*4'), "
+        "cyp2c19_genotype (one of '*1/*1','*1/*2','*1/*4','*2/*2','*4/*4'), previous_diseases (array of strings), "
+        "previous_adrs (array of strings), clinical_history (short string)."
+    )
+    raw = advisor._call_openai_compat(advisor.groq_base, advisor.groq_key, advisor.groq_model, prompt)
+    patient = dict(fallback)
+    used_backend = "template"
+    if raw:
+        try:
+            start = raw.find("{")
+            end = raw.rfind("}")
+            if start != -1 and end != -1:
+                parsed = json.loads(raw[start:end + 1])
+                if isinstance(parsed, dict) and "age" in parsed:
+                    patient.update(parsed)
+                    used_backend = "groq"
+        except Exception:
+            pass
+    patient["cohort_key"] = cohort_key
+    return ok({"patient": patient, "backend": used_backend})
+
+
 @bp.post("/predict/batch")
 @jwt_required()
 def predict_batch():

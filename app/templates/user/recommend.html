@@ -76,9 +76,17 @@
 </div>
 {% else %}
 <div class="row g-3">
-  <div class="col-lg-7">
-    <div class="card shadow-sm p-3">
-      <h6 class="fw-bold mb-3">Complete Patient Clinical Input (22 Fields)</h6>
+  <div class="col-lg-6">
+    <div class="panel">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h6 class="fw-bold mb-0">Complete Patient Clinical Input (22 Fields)</h6>
+        <div class="d-flex gap-1 align-items-center">
+          <input class="form-control form-control-sm" id="aiScenario" placeholder="e.g. elderly CKD + HTN" style="width:165px;">
+          <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="genPatientWithGrok()">
+            <i class="bi bi-stars me-1"></i>Gen with Groq
+          </button>
+        </div>
+      </div>
       <form id="predictForm" class="row g-2 small">
         <div class="col-md-4"><label class="form-label">1. Patient ID</label><input class="form-control form-control-sm" id="p_id" placeholder="PT-001"></div>
         <div class="col-md-4"><label class="form-label">Cohort</label>
@@ -133,10 +141,10 @@
       </form>
     </div>
   </div>
-  <div class="col-lg-5">
-    <div class="card shadow-sm p-3" id="resultCard">
-      <h6 class="fw-bold mb-2">Prediction &amp; Safety Output</h6>
-      <div class="small text-muted">Submit patient parameters to run deployed ML models, SHAP, RAG, and safety screening.</div>
+  <div class="col-lg-6">
+    <div class="panel" id="resultCard">
+      <h6 class="fw-bold mb-2">Prediction, Visualizations &amp; Safety Output</h6>
+      <div class="small text-muted">Submit patient parameters (or click <strong>Gen with Groq</strong>) to run deployed ML models, SHAP charts, RAG, and safety screening.</div>
     </div>
   </div>
 </div>
@@ -188,8 +196,10 @@ if (pForm) {
       <div class="small text-muted mb-2">95% CI: ${JSON.stringify(rec.dose_confidence_interval)} | ADR: <strong>${(rec.adr_probability*100).toFixed(1)}% (${rec.adr_class})</strong></div>
       ${dis ? `<div class="alert alert-info py-2 small"><strong>ML Disease Class:</strong> ${dis.predicted_disease} (${(dis.confidence*100).toFixed(1)}%)${dis.warning ? '<br><span class="text-danger">'+dis.warning+'</span>' : ''}</div>` : ''}
       ${(scr.all_warnings && scr.all_warnings.length) ? `<div class="alert alert-danger py-2 small"><strong>Safety Warnings:</strong><ul class="mb-0 ps-3">${scr.all_warnings.map(w=>`<li>${w}</li>`).join("")}</ul></div>` : ''}
-      <h6 class="small fw-bold mt-2">Top SHAP Attributions</h6>
-      <ul class="small ps-3 mb-2">${(rec.shap_values?.top_features||[]).slice(0,5).map(f=>`<li>${f.feature}: ${f.shap} (${f.direction})</li>`).join("")}</ul>
+      <div class="row g-2 my-2">
+        <div class="col-12"><div class="border rounded p-2"><div class="small fw-bold mb-1">SHAP Feature Attributions</div><canvas id="predShapChart" height="150"></canvas></div></div>
+        <div class="col-12"><div class="border rounded p-2"><div class="small fw-bold mb-1">Dose vs Guideline Range &amp; ADR Risk</div><canvas id="predDoseChart" height="110"></canvas></div></div>
+      </div>
       <div class="d-flex gap-2 mt-2">
         <a class="btn btn-sm btn-outline-primary" href="/api/recommendations/${rec.id}/download?format=pdf">PDF Report</a>
         <a class="btn btn-sm btn-outline-secondary" href="/api/recommendations/${rec.id}/download?format=csv">CSV</a>
@@ -197,6 +207,30 @@ if (pForm) {
       </div>
       <div id="aiPredBox" class="mt-2 small" style="white-space:pre-wrap;"></div>`;
     window._lastPredData = { recommendation: rec, disease: dis, screening: scr };
+
+    const tf = rec.shap_values?.top_features || [];
+    if (tf.length) {
+      new Chart(document.getElementById("predShapChart"), {
+        type: "bar",
+        data: {
+          labels: tf.map(f => f.feature),
+          datasets: [{ label: "SHAP Impact", data: tf.map(f => f.shap), backgroundColor: tf.map(f => f.shap >= 0 ? "#2563eb" : "#dc2626") }]
+        },
+        options: { indexAxis: "y", plugins: { legend: { display: false } } }
+      });
+    }
+    const dr = rec.dose_range || [0, rec.recommended_dose * 1.5];
+    new Chart(document.getElementById("predDoseChart"), {
+      type: "bar",
+      data: {
+        labels: ["Min Guide (mg)", "Predicted Dose (mg)", "Max Guide (mg)", "ADR Risk (%)"],
+        datasets: [{
+          data: [dr[0] ?? 0, rec.recommended_dose, dr[1] ?? 0, Number((rec.adr_probability * 100).toFixed(1))],
+          backgroundColor: ["#64748b", "#2563eb", "#0f766e", rec.adr_class === "high" ? "#dc2626" : "#f59e0b"]
+        }]
+      },
+      options: { plugins: { legend: { display: false } } }
+    });
   });
 }
 
@@ -303,6 +337,40 @@ if (bForm) {
     }
   });
 }
+async function genPatientWithGrok(){
+  showToast("Generating patient fields with Groq AI...", "info");
+  const r = await API.request("/ai/generate-patient", {
+    method: "POST",
+    body: JSON.stringify({ cohort_key: cohort_key.value, scenario: aiScenario.value })
+  });
+  if (!r.success) { showToast(r.message || "Failed to generate patient", "danger"); return; }
+  const p = r.data.patient;
+  p_id.value = p.patient_id || "PT-AI-001";
+  age.value = p.age ?? 64;
+  sex.value = p.sex || "M";
+  height_cm.value = p.height_cm ?? 172;
+  weight_kg.value = p.weight_kg ?? 82;
+  calcBmi();
+  systolic.value = p.systolic ?? 145;
+  diastolic.value = p.diastolic ?? 90;
+  egfr.value = p.egfr ?? 58;
+  creatinine.value = p.creatinine ?? 1.3;
+  alt.value = p.alt ?? 28;
+  ast.value = p.ast ?? 26;
+  hba1c.value = p.hba1c ?? 6.1;
+  blood_glucose.value = p.blood_glucose ?? 110;
+  comorbidities.value = (p.comorbidities || []).join(", ");
+  allergies.value = (p.allergies || []).join(", ");
+  cyp2d6.value = p.cyp2d6_genotype || "*1/*1";
+  cyp2c19.value = p.cyp2c19_genotype || "*1/*1";
+  previous_diseases.value = (p.previous_diseases || []).join(", ");
+  previous_adrs.value = (p.previous_adrs || []).join(", ");
+  clinical_history.value = p.clinical_history || "";
+  const medsSet = new Set((p.current_medications || []).map(x => String(x).toLowerCase()));
+  Array.from(current_medications.options).forEach(opt => { opt.selected = medsSet.has(opt.value.toLowerCase()); });
+  showToast(`Populated 22 fields (${r.data.backend})! Click Run Real-Time Prediction.`, "success");
+}
+
 async function genAiSummary(mode, context){
   const box = document.getElementById("aiPredBox");
   if (!box) return;

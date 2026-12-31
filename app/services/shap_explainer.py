@@ -1,6 +1,12 @@
 """SHAP feature attribution helper for dosage and ADR models."""
 import numpy as np
-import shap
+
+try:
+    import shap
+    HAS_SHAP = True
+except ImportError:
+    shap = None
+    HAS_SHAP = False
 
 
 def _predict_scalar(model, X: np.ndarray) -> np.ndarray:
@@ -40,8 +46,8 @@ def shap_explain(model, X_bg: np.ndarray, X_sample: np.ndarray, feature_names: l
                 base_value = float(np.asarray(model.intercept_, dtype=float).ravel()[0])
             method = "LinearSHAP"
 
-    # 2. Tree-based models via shap.TreeExplainer
-    if shap_vals is None and hasattr(model, "estimators_") or type(model).__name__.startswith(("RandomForest", "ExtraTrees", "GradientBoosting", "XGB", "DecisionTree")):
+    # 2. Tree-based models via shap.TreeExplainer (when shap is installed)
+    if HAS_SHAP and shap_vals is None and (hasattr(model, "estimators_") or type(model).__name__.startswith(("RandomForest", "ExtraTrees", "GradientBoosting", "XGB", "DecisionTree"))):
         try:
             explainer = shap.TreeExplainer(model)
             sv = explainer.shap_values(X_row)
