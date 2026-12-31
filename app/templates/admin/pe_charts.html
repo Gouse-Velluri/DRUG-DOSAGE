@@ -4,5 +4,23 @@
 {% block profile_link %}/admin/profile{% endblock %}
 {% block page_title %}Pharmacoeconomic &amp; Error Charts{% endblock %}
 {% block content %}
-<div class="card shadow-sm p-3"><p class="small text-muted">Select a model on <a href="/admin/compare">Model Comparison</a> to inspect PE charts via <code>/api/admin/models/&lt;id&gt;/pe-charts</code>.</p></div>
+<div class="chart-grid">
+  <div class="panel chart-panel"><h6 class="fw-bold">Cohort Distribution</h6><canvas id="admPe1" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">ADR Risk Breakdown</h6><canvas id="admPe2" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">Mean Dose by Drug</h6><canvas id="admPe3" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">Safety Gate Status</h6><canvas id="admPe4" height="170"></canvas></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const r = await API.request("/admin/visualizations");
+  if (!r.success) return;
+  const v = r.data;
+  new Chart(admPe1, { type: "bar", data: { labels: v["1_cohort_distribution"].labels, datasets: [{ label: "Count", data: v["1_cohort_distribution"].data, backgroundColor: "#2563eb" }] } });
+  new Chart(admPe2, { type: "doughnut", data: { labels: v["2_adr_risk_distribution"].labels, datasets: [{ data: v["2_adr_risk_distribution"].data, backgroundColor: ["#16a34a","#f59e0b","#dc2626"] }] } });
+  new Chart(admPe3, { type: "bar", data: { labels: v["4_mean_dose_by_drug"].labels, datasets: [{ label: "Mean Dose (mg)", data: v["4_mean_dose_by_drug"].data, backgroundColor: "#0f766e" }] } });
+  new Chart(admPe4, { type: "pie", data: { labels: v["3_safety_status"].labels, datasets: [{ data: v["3_safety_status"].data, backgroundColor: ["#16a34a","#dc2626","#64748b"] }] } });
+});
+</script>
 {% endblock %}

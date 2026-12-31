@@ -4,13 +4,40 @@
 {% block profile_link %}/admin/profile{% endblock %}
 {% block page_title %}ROC, PR &amp; Calibration Curves{% endblock %}
 {% block content %}
-<div class="card shadow-sm p-3"><pre id="grOut" class="small mb-0">Loading...</pre></div>
+<div class="chart-grid">
+  <div class="panel chart-panel"><h6 class="fw-bold">ROC Curve (Latest ADR Classifier)</h6><canvas id="rocChart" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">Precision-Recall Curve</h6><canvas id="prChart" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">Calibration Reliability Diagram</h6><canvas id="calChart" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">ECE &amp; Brier Scores Across Classifiers</h6><canvas id="eceChart" height="170"></canvas></div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
 document.addEventListener("DOMContentLoaded", async () => {
   const r = await API.request("/admin/models/compare");
-  grOut.textContent = JSON.stringify((r.data||[]).map(m => ({ name: m.name, calibration: m.calibration })), null, 2);
+  if (!r.success) return;
+  const adrs = (r.data || []).filter(m => m.model_type === "adr_classifier" && m.status === "ready");
+  const latest = adrs[0];
+  if (latest && latest.metrics?.roc_curve) {
+    new Chart(rocChart, { type: "line", data: { labels: latest.metrics.roc_curve.fpr, datasets: [{ label: "TPR", data: latest.metrics.roc_curve.tpr, borderColor: "#2563eb", tension: 0.2 }] } });
+  }
+  if (latest && latest.metrics?.pr_curve) {
+    new Chart(prChart, { type: "line", data: { labels: latest.metrics.pr_curve.recall, datasets: [{ label: "Precision", data: latest.metrics.pr_curve.precision, borderColor: "#059669", tension: 0.2 }] } });
+  }
+  if (latest && latest.calibration?.reliability) {
+    const rel = latest.calibration.reliability;
+    new Chart(calChart, { type: "bar", data: { labels: rel.map(b => b.bin_mid ?? b.confidence ?? ""), datasets: [{ label: "Empirical Accuracy", data: rel.map(b => b.accuracy ?? b.fraction_positives ?? 0), backgroundColor: "#7c3aed" }] } });
+  }
+  new Chart(eceChart, {
+    type: "bar",
+    data: {
+      labels: adrs.map(m => m.name),
+      datasets: [
+        { label: "ECE", data: adrs.map(m => m.metrics?.ece ?? 0), backgroundColor: "#ea580c" },
+        { label: "Brier", data: adrs.map(m => m.metrics?.brier_score ?? 0), backgroundColor: "#06b6d4" }
+      ]
+    }
+  });
 });
 </script>
 {% endblock %}

@@ -3,16 +3,52 @@
 {% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
 {% block page_title %}SHAP Explainability Explorer{% endblock %}
 {% block content %}
-<div class="card shadow-sm p-3"><div id="shapBox" class="small text-muted">Loading latest SHAP explanation...</div></div>
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="panel h-100">
+      <h6 class="fw-bold mb-2">Latest Recommendation SHAP Feature Attributions</h6>
+      <canvas id="shapChart" height="190"></canvas>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="panel h-100">
+      <h6 class="fw-bold mb-2">Global Top Mean |SHAP| Across All Saved Predictions</h6>
+      <canvas id="globalShapChart" height="190"></canvas>
+    </div>
+  </div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
 document.addEventListener("DOMContentLoaded", async () => {
-  const r = await API.request("/user/recommendations");
-  const item = r.success && r.data.items[0];
-  if (!item) { shapBox.textContent = "No predictions yet."; return; }
-  shapBox.innerHTML = `<h6>Latest: ${item.drug_name} (${item.recommended_dose} ${item.dose_unit})</h6>
-    <ul>${(item.shap_values?.top_features||[]).map(f=>`<li><strong>${f.feature}</strong>: ${f.shap} (${f.direction})</li>`).join("")}</ul>`;
+  const [recs, vis] = await Promise.all([
+    API.request("/user/recommendations"),
+    API.request("/user/visualizations"),
+  ]);
+  const item = recs.success && recs.data.items[0];
+  if (item && item.shap_values?.top_features) {
+    const tf = item.shap_values.top_features;
+    new Chart(shapChart, {
+      type: "bar",
+      data: {
+        labels: tf.map(f => f.feature),
+        datasets: [{
+          label: `SHAP (${item.drug_name})`,
+          data: tf.map(f => f.shap),
+          backgroundColor: tf.map(f => f.shap >= 0 ? "#2563eb" : "#dc2626"),
+        }]
+      },
+      options: { indexAxis: "y" }
+    });
+  }
+  if (vis.success && vis.data["8_shap_importance"]) {
+    const g = vis.data["8_shap_importance"];
+    new Chart(globalShapChart, {
+      type: "bar",
+      data: { labels: g.labels, datasets: [{ label: "Mean |SHAP|", data: g.data, backgroundColor: "#06b6d4" }] },
+      options: { indexAxis: "y", plugins: { legend: { display: false } } }
+    });
+  }
 });
 </script>
 {% endblock %}

@@ -274,7 +274,7 @@ def predict_batch_stream():
         return err("No active trained dosage model with valid artifact found. Please train & activate a model first.", 409)
 
     retriever = _build_rag()
-    advisor = llm_advisory.LLMAdvisor()
+    advisor = llm_advisory.LLMAdvisor(backend="template")
     total = len(df)
 
     def _gen():
@@ -311,6 +311,34 @@ def predict_batch_stream():
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
 
     return Response(stream_with_context(_gen()), mimetype="text/event-stream")
+
+
+@bp.post("/ai/generate-summary")
+@jwt_required()
+def ai_generate_summary():
+    """Generate a fast Groq AI explanation for patient prediction, Digital Twin, or reports."""
+    d = request.get_json(silent=True) or {}
+    mode = d.get("mode", "prediction")
+    context_data = d.get("context") or {}
+    advisor = llm_advisory.LLMAdvisor()
+    prompt = (
+        f"Mode: {mode}\n"
+        f"Clinical Context JSON:\n{json.dumps(context_data, default=str)[:3000]}\n\n"
+        "Provide a concise, structured academic clinical decision-support summary with:\n"
+        "1. Key clinical takeaways & parameter drivers\n"
+        "2. Safety & monitoring considerations\n"
+        "3. Next steps for qualified clinician review (do NOT prescribe)."
+    )
+    ai_text = advisor._call_openai_compat(advisor.groq_base, advisor.groq_key, advisor.groq_model, prompt)
+    if not ai_text and advisor.grok_key:
+        ai_text = advisor._call_openai_compat(advisor.grok_base, advisor.grok_key, advisor.grok_model, prompt)
+    if not ai_text:
+        ai_text = (
+            f"Academic Decision-Support Summary ({mode}):\n"
+            f"- Context reviewed: {len(context_data)} field(s).\n"
+            "- Please review SHAP attributions, ADR risk thresholds, and renal/hepatic labs with a qualified clinician."
+        )
+    return ok({"summary": ai_text, "backend": "groq" if advisor.groq_key else "template"})
 
 
 @bp.post("/predict/batch")

@@ -193,7 +193,10 @@ if (pForm) {
       <div class="d-flex gap-2 mt-2">
         <a class="btn btn-sm btn-outline-primary" href="/api/recommendations/${rec.id}/download?format=pdf">PDF Report</a>
         <a class="btn btn-sm btn-outline-secondary" href="/api/recommendations/${rec.id}/download?format=csv">CSV</a>
-      </div>`;
+        <button class="btn btn-sm btn-outline-success" type="button" onclick="genAiSummary('prediction', window._lastPredData)"><i class="bi bi-stars me-1"></i>Generate with AI</button>
+      </div>
+      <div id="aiPredBox" class="mt-2 small" style="white-space:pre-wrap;"></div>`;
+    window._lastPredData = { recommendation: rec, disease: dis, screening: scr };
   });
 }
 
@@ -282,6 +285,7 @@ if (bForm) {
             <td><span class="badge bg-${ev.adr_class==='high'?'danger':ev.adr_class==='moderate'?'warning':'success'}">${(ev.adr*100).toFixed(1)}%</span></td>
             <td><span class="badge bg-${ev.safety_status==='escalated'?'danger':'success'}">${ev.safety_status}</span></td>
           </tr>`);
+        if (tbody.children.length > 100) tbody.lastElementChild.remove();
 
         if (trendChart.data.labels.length >= 40) {
           trendChart.data.labels.shift();
@@ -298,6 +302,14 @@ if (bForm) {
       }
     }
   });
+}
+async function genAiSummary(mode, context){
+  const box = document.getElementById("aiPredBox");
+  if (!box) return;
+  box.innerHTML = "<span class='text-muted'>Generating Groq AI clinical summary...</span>";
+  const r = await API.request("/ai/generate-summary", { method: "POST", body: JSON.stringify({ mode, context }) });
+  if (r.success) box.innerHTML = `<div class="alert alert-success py-2 mb-0"><strong>AI Summary (${r.data.backend}):</strong><br>${r.data.summary}</div>`;
+  else box.innerHTML = `<span class="text-danger">${r.message || "AI generation failed"}</span>`;
 }
 </script>
 {% endblock %}

@@ -3,7 +3,11 @@
 {% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
 {% block page_title %}Model Performance &amp; Accuracy Comparison{% endblock %}
 {% block content %}
-<div class="card shadow-sm p-3">
+<div class="chart-grid mb-3">
+  <div class="panel chart-panel"><h6 class="fw-bold">Model Accuracy / AUC / R² Comparison</h6><canvas id="perfBar" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">Training Time (seconds)</h6><canvas id="perfTime" height="170"></canvas></div>
+</div>
+<div class="panel">
   <div class="table-responsive">
     <table class="table table-sm align-middle">
       <thead><tr><th>Model</th><th>Type</th><th>Algorithm</th><th>Active</th><th>Metrics</th></tr></thead>
@@ -16,14 +20,28 @@
 <script>
 document.addEventListener("DOMContentLoaded", async () => {
   const r = await API.request("/user/metrics/active");
-  if (r.success) {
-    mBody.innerHTML = r.data.map(x => `
-      <tr>
-        <td>${x.model.name}</td><td>${x.model.model_type}</td><td>${x.model.algorithm}</td>
-        <td>${x.model.is_active ? '<span class="badge bg-success">Active</span>' : 'Ready'}</td>
-        <td class="small">${JSON.stringify(x.metrics)}</td>
-      </tr>`).join("");
-  }
+  if (!r.success) return;
+  const rows = r.data || [];
+  mBody.innerHTML = rows.map(x => `
+    <tr>
+      <td>${x.model.name}</td><td>${x.model.model_type}</td><td>${x.model.algorithm}</td>
+      <td>${x.model.is_active ? '<span class="badge bg-success">Active</span>' : 'Ready'}</td>
+      <td class="small">${JSON.stringify(x.metrics)}</td>
+    </tr>`).join("");
+  new Chart(perfBar, {
+    type: "bar",
+    data: {
+      labels: rows.map(x => x.model.name),
+      datasets: [{ label: "AUC / Acc / R²", data: rows.map(x => x.metrics.auc_roc ?? x.metrics.accuracy ?? x.metrics.r2 ?? 0), backgroundColor: "#2563eb" }]
+    }
+  });
+  new Chart(perfTime, {
+    type: "bar",
+    data: {
+      labels: rows.map(x => x.model.name),
+      datasets: [{ label: "Train (s)", data: rows.map(x => x.model.training_seconds ?? 0), backgroundColor: "#0f766e" }]
+    }
+  });
 });
 </script>
 {% endblock %}

@@ -19,7 +19,12 @@
         <div class="col-12"><button class="btn btn-sm btn-primary" type="submit">Save &amp; Sync Digital Twin</button></div>
       </form>
       <hr>
-      <h6 class="fw-bold small">Digital Twin Longitudinal Timeline</h6>
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold small mb-0">Digital Twin Longitudinal Trends &amp; AI Summary</h6>
+        <button class="btn btn-xs btn-outline-success" type="button" onclick="genTwinAi()"><i class="bi bi-stars me-1"></i>Generate with AI</button>
+      </div>
+      <canvas id="twinTrendChart" height="140" class="mb-2"></canvas>
+      <div id="twinAiBox" class="small mb-2" style="white-space:pre-wrap;"></div>
       <div id="twinTimeline" class="small text-muted"></div>
     </div>
   </div>
@@ -53,6 +58,20 @@ async function loadAll(){
     p_age.value = p.age || ""; p_sex.value = p.sex || "M"; p_egfr.value = p.egfr || "";
     p_h.value = p.height_cm || ""; p_w.value = p.weight_kg || ""; p_hba1c.value = p.hba1c || "";
     p_alg.value = (p.allergies||[]).join(", "); p_meds.value = (p.current_medications||[]).join(", ");
+    window._twinContext = twin.data;
+    const tl = (twin.data.timeline || []).slice().reverse();
+    if (window._twinChart) window._twinChart.destroy();
+    window._twinChart = new Chart(twinTrendChart, {
+      type: "line",
+      data: {
+        labels: tl.map((t, i) => `Snap ${i+1}`),
+        datasets: [
+          { label: "eGFR", data: tl.map(t => t.snapshot_data?.parameters?.egfr ?? null), borderColor: "#2563eb", tension: 0.3 },
+          { label: "BMI", data: tl.map(t => t.snapshot_data?.parameters?.bmi ?? null), borderColor: "#059669", tension: 0.3 },
+          { label: "HbA1c", data: tl.map(t => t.snapshot_data?.parameters?.hba1c ?? null), borderColor: "#ea580c", tension: 0.3 }
+        ]
+      }
+    });
     twinTimeline.innerHTML = (twin.data.timeline||[]).map(t => `
       <div class="border-bottom py-1"><strong>${t.created_at.slice(0,19)}</strong> — ${t.source} (eGFR: ${t.snapshot_data?.parameters?.egfr ?? 'N/A'}, BMI: ${t.snapshot_data?.parameters?.bmi ?? 'N/A'})</div>
     `).join("") || "No snapshots yet.";
@@ -97,5 +116,11 @@ repForm.addEventListener("submit", async (e) => {
   if (r.success) { showToast("Report uploaded", "success"); loadAll(); } else showToast(r.message, "danger");
 });
 document.addEventListener("DOMContentLoaded", loadAll);
+async function genTwinAi(){
+  twinAiBox.innerHTML = "<span class='text-muted'>Generating Groq AI Twin &amp; Reports summary...</span>";
+  const r = await API.request("/ai/generate-summary", { method: "POST", body: JSON.stringify({ mode: "digital_twin_and_reports", context: window._twinContext || {} }) });
+  if (r.success) twinAiBox.innerHTML = `<div class="alert alert-success py-2 mb-2"><strong>AI Twin Summary (${r.data.backend}):</strong><br>${r.data.summary}</div>`;
+  else twinAiBox.innerHTML = `<span class="text-danger">${r.message || "AI failed"}</span>`;
+}
 </script>
 {% endblock %}

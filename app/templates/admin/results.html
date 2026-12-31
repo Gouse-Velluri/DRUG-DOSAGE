@@ -4,13 +4,29 @@
 {% block profile_link %}/admin/profile{% endblock %}
 {% block page_title %}Model Evaluation Results{% endblock %}
 {% block content %}
-<div class="card shadow-sm p-3"><pre id="resOut" class="small mb-0">Loading...</pre></div>
+<div class="chart-grid mb-3">
+  <div class="panel chart-panel"><h6 class="fw-bold">Model Scores (AUC / Accuracy / R²)</h6><canvas id="resScoreChart" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">Training Duration (seconds)</h6><canvas id="resTimeChart" height="170"></canvas></div>
+</div>
+<div class="panel">
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Algorithm</th><th>Metrics</th><th>Status</th></tr></thead>
+      <tbody id="resBody"></tbody>
+    </table>
+  </div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
 document.addEventListener("DOMContentLoaded", async () => {
   const r = await API.request("/admin/models/compare");
-  resOut.textContent = JSON.stringify(r.data, null, 2);
+  if (!r.success) return;
+  const rows = r.data || [];
+  resBody.innerHTML = rows.map(m => `<tr><td>#${m.id}</td><td>${m.name}</td><td>${m.model_type}</td><td>${m.algorithm}</td><td class="small">${JSON.stringify(m.metrics||{})}</td><td>${m.status}</td></tr>`).join("");
+  const ready = rows.filter(m => m.status === "ready" && m.metrics);
+  new Chart(resScoreChart, { type: "bar", data: { labels: ready.map(m=>m.name), datasets: [{ label: "Score", data: ready.map(m=>m.metrics.auc_roc ?? m.metrics.accuracy ?? m.metrics.r2 ?? 0), backgroundColor: "#2563eb" }] } });
+  new Chart(resTimeChart, { type: "bar", data: { labels: ready.map(m=>m.name), datasets: [{ label: "Seconds", data: ready.map(m=>m.training_seconds ?? 0), backgroundColor: "#0f766e" }] } });
 });
 </script>
 {% endblock %}
