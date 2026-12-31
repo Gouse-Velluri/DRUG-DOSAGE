@@ -1,15 +1,26 @@
 {% extends "_shell.html" %}
 {% block title %}Stats — MediDoseAI{% endblock %}
 {% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
-{% block page_title %}Clinician &amp; Patient Statistics{% endblock %}
+{% block page_title %}Clinician &amp; Patient Analytics (10 Charts){% endblock %}
 {% block content %}
-<div class="card shadow-sm p-3"><pre id="stOut" class="small mb-0">Loading...</pre></div>
+<div class="chart-grid mb-3">
+  <div class="panel chart-panel"><h6 class="fw-bold">1. Cohort Distribution</h6><canvas id="sc1" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">2. ADR Risk Breakdown</h6><canvas id="sc2" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">3. Safety Gate Status</h6><canvas id="sc3" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">4. Mean Dose by Drug</h6><canvas id="sc4" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">5. Dosage &amp; ADR Timeline</h6><canvas id="sc5" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">6. Dose vs ADR %</h6><canvas id="sc6" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">7. Model Scores</h6><canvas id="sc7" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">8. Top SHAP Features</h6><canvas id="sc8" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">9. eGFR vs ADR %</h6><canvas id="sc9" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">10. Latency (ms)</h6><canvas id="sc10" height="170"></canvas></div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
 document.addEventListener("DOMContentLoaded", async () => {
-  const r = await API.request("/user/stats");
-  stOut.textContent = JSON.stringify(r.data, null, 2);
+  const r = await API.request("/user/visualizations");
+  if (r.success) render10Charts(r.data, "sc");
 });
 </script>
 {% endblock %}

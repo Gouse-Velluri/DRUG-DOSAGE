@@ -145,3 +145,54 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 });
+
+window.render10Charts = function(v, prefix = "c") {
+  if (typeof Chart === "undefined" || !v) return;
+  const palette = ["#2563eb", "#059669", "#7c3aed", "#ea580c", "#06b6d4", "#db2777"];
+  const mk = (id, cfg) => {
+    const el = document.getElementById(prefix + id);
+    if (!el) return;
+    if (el._chart) el._chart.destroy();
+    el._chart = new Chart(el, cfg);
+  };
+
+  const c1 = v["1_cohort_distribution"] || { labels: [], data: [] };
+  mk("1", { type: "bar", data: { labels: c1.labels, datasets: [{ label: "Predictions", data: c1.data, backgroundColor: palette }] }, options: { plugins: { legend: { display: false } } } });
+
+  const c2 = v["2_adr_risk_distribution"] || { labels: [], data: [] };
+  mk("2", { type: "doughnut", data: { labels: c2.labels, datasets: [{ data: c2.data, backgroundColor: ["#16a34a", "#f59e0b", "#dc2626"] }] } });
+
+  const c3 = v["3_safety_status"] || { labels: [], data: [] };
+  mk("3", { type: "pie", data: { labels: c3.labels, datasets: [{ data: c3.data, backgroundColor: ["#16a34a", "#dc2626", "#64748b"] }] } });
+
+  const c4 = v["4_mean_dose_by_drug"] || { labels: [], data: [] };
+  mk("4", { type: "bar", data: { labels: c4.labels, datasets: [{ label: "Mean Dose (mg)", data: c4.data, backgroundColor: "#0f766e" }] }, options: { plugins: { legend: { display: false } } } });
+
+  const c5 = v["5_prediction_timeline"] || { labels: [], doses: [], adr_pct: [] };
+  mk("5", {
+    type: "line",
+    data: {
+      labels: c5.labels,
+      datasets: [
+        { label: "Dose (mg)", data: c5.doses, borderColor: "#2563eb", tension: 0.3, yAxisID: "y" },
+        { label: "ADR %", data: c5.adr_pct, borderColor: "#dc2626", tension: 0.3, yAxisID: "y1" }
+      ]
+    },
+    options: { scales: { y: { position: "left" }, y1: { position: "right", min: 0, max: 100, grid: { drawOnChartArea: false } } } }
+  });
+
+  const c6 = v["6_dose_vs_adr_scatter"] || [];
+  mk("6", { type: "scatter", data: { datasets: [{ label: "Dose vs ADR %", data: c6, backgroundColor: "#7c3aed" }] }, options: { scales: { x: { title: { display: true, text: "Dose (mg)" } }, y: { title: { display: true, text: "ADR %" } } } } });
+
+  const c7 = v["7_model_comparison"] || { labels: [], scores: [] };
+  mk("7", { type: "bar", data: { labels: c7.labels, datasets: [{ label: "AUC / Acc / R²", data: c7.scores, backgroundColor: "#2563eb" }] }, options: { indexAxis: "y", plugins: { legend: { display: false } } } });
+
+  const c8 = v["8_shap_importance"] || { labels: [], data: [] };
+  mk("8", { type: "bar", data: { labels: c8.labels, datasets: [{ label: "Mean |SHAP|", data: c8.data, backgroundColor: "#06b6d4" }] }, options: { indexAxis: "y", plugins: { legend: { display: false } } } });
+
+  const c9 = v["9_egfr_vs_adr_scatter"] || [];
+  mk("9", { type: "scatter", data: { datasets: [{ label: "eGFR vs ADR %", data: c9, backgroundColor: "#ea580c" }] }, options: { scales: { x: { title: { display: true, text: "eGFR (mL/min)" } }, y: { title: { display: true, text: "ADR %" } } } } });
+
+  const c10 = v["10_latency_and_feedback"] || { latency_labels: [], latency_ms: [] };
+  mk("10", { type: "line", data: { labels: c10.latency_labels, datasets: [{ label: "Latency (ms)", data: c10.latency_ms, borderColor: "#059669", fill: true, backgroundColor: "rgba(5,150,105,0.12)", tension: 0.3 }] } });
+};

@@ -6,7 +6,7 @@ from flask_jwt_extended import jwt_required
 from sqlalchemy import func
 
 from app.extensions import db
-from app.models import Recommendation, TrainedModel, Notification
+from app.models import Recommendation, TrainedModel, Notification, PatientFeedback
 from app.services import pe_charts
 from app.services.report import recommendations_to_csv
 from app.utils.pagination import paginate
@@ -144,6 +144,16 @@ def user_pe_charts():
         for r in recs
     ])
     return ok({"available": True, "charts": pe_charts.full_pe_bundle_dosage(df)})
+
+
+@bp.get("/visualizations")
+@jwt_required()
+def user_visualizations():
+    u = current_user()
+    recs = Recommendation.query.filter_by(user_id=u.id).order_by(Recommendation.created_at.asc()).all()
+    models = TrainedModel.query.filter_by(status="ready").all()
+    fbs = PatientFeedback.query.filter_by(user_id=u.id).all()
+    return ok(pe_charts.build_10_chart_bundle(recs, models, fbs))
 
 
 @bp.get("/stats")

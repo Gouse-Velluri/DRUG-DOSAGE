@@ -2,32 +2,72 @@
 {% block title %}Admin Dashboard — MediDoseAI{% endblock %}
 {% block sidebar %}{% include "admin/_sidebar.html" %}{% endblock %}
 {% block profile_link %}/admin/profile{% endblock %}
-{% block page_title %}Admin Control Center{% endblock %}
+{% block page_title %}Admin Control Center (10 Clinical &amp; ML Visualizations){% endblock %}
 {% block content %}
-<div class="row g-3 mb-4">
-  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Users</div><div class="fs-3 fw-bold" id="aUsers">—</div></div></div>
-  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Datasets</div><div class="fs-3 fw-bold" id="aDs">—</div></div></div>
-  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Ready Models</div><div class="fs-3 fw-bold text-success" id="aModels">—</div></div></div>
-  <div class="col-md-3"><div class="card p-3 shadow-sm"><div class="small text-muted">Escalated ADR Alerts</div><div class="fs-3 fw-bold text-danger" id="aEsc">—</div></div></div>
+<div class="row g-3 mb-3">
+  <div class="col-md-3"><div class="stat-card"><i class="bi bi-people"></i><div><span>Users</span><strong id="aUsers">—</strong></div></div></div>
+  <div class="col-md-3"><div class="stat-card"><i class="bi bi-database"></i><div><span>Datasets</span><strong id="aDs">—</strong></div></div></div>
+  <div class="col-md-3"><div class="stat-card"><i class="bi bi-cpu text-success"></i><div><span>Ready Models</span><strong id="aModels">—</strong></div></div></div>
+  <div class="col-md-3"><div class="stat-card"><i class="bi bi-exclamation-triangle text-danger"></i><div><span>Escalated ADR Alerts</span><strong id="aEsc">—</strong></div></div></div>
 </div>
+
+<div class="chart-grid mb-3">
+  <div class="panel chart-panel"><h6 class="fw-bold">1. Cohort Distribution (All Users)</h6><canvas id="ac1" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">2. ADR Risk Breakdown</h6><canvas id="ac2" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">3. Safety Gate Status</h6><canvas id="ac3" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">4. Mean Recommended Dose by Drug</h6><canvas id="ac4" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">5. Global Dosage &amp; ADR Timeline</h6><canvas id="ac5" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">6. Dose vs ADR % Scatter</h6><canvas id="ac6" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">7. ML Model Performance Comparison</h6><canvas id="ac7" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">8. Top Mean |SHAP| Features</h6><canvas id="ac8" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">9. Renal eGFR vs ADR %</h6><canvas id="ac9" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">10. Inference Latency (ms)</h6><canvas id="ac10" height="170"></canvas></div>
+</div>
+
 <div class="row g-3">
-  <div class="col-lg-6"><div class="card shadow-sm p-3"><h6 class="fw-bold">Cohort Activity</h6><canvas id="admCohortChart" height="140"></canvas></div></div>
-  <div class="col-lg-6"><div class="card shadow-sm p-3"><h6 class="fw-bold">Recent Audit Activity</h6><div id="actList" class="small"></div></div></div>
+  <div class="col-lg-7">
+    <div class="panel h-100">
+      <h6 class="fw-bold mb-2">Recent Saved Predictions (All Users)</h6>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr><th>ID</th><th>User</th><th>Cohort</th><th>Drug</th><th>Dose</th><th>ADR</th><th>Safety</th></tr></thead>
+          <tbody id="admRecBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="panel h-100">
+      <h6 class="fw-bold mb-2">Recent Audit Activity</h6>
+      <div id="actList" class="small"></div>
+    </div>
+  </div>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>
 document.addEventListener("DOMContentLoaded", async () => {
-  const r = await API.request("/admin/dashboard");
-  if (!r.success) return;
-  const d = r.data;
-  aUsers.textContent = d.total_users; aDs.textContent = d.datasets;
-  aModels.textContent = d.ready_models; aEsc.textContent = d.escalated;
-  actList.innerHTML = (d.recent_activity||[]).map(a => `<div class="border-bottom py-1"><strong>${a.action}</strong> (${a.entity}) — ${a.at.slice(0,19)}</div>`).join("");
-  new Chart(admCohortChart, {
-    type: "doughnut",
-    data: { labels: Object.keys(d.cohort_breakdown||{}), datasets: [{ data: Object.values(d.cohort_breakdown||{}), backgroundColor: ["#2563EB","#059669","#7C3AED","#EA580C"] }] }
-  });
+  const [dash, vis, recs] = await Promise.all([
+    API.request("/admin/dashboard"),
+    API.request("/admin/visualizations"),
+    API.request("/admin/recommendations"),
+  ]);
+  if (dash.success) {
+    const d = dash.data;
+    aUsers.textContent = d.total_users; aDs.textContent = d.datasets;
+    aModels.textContent = d.ready_models; aEsc.textContent = d.escalated;
+    actList.innerHTML = (d.recent_activity||[]).map(a => `<div class="border-bottom py-1"><strong>${a.action}</strong> (${a.entity}) — ${a.at.slice(0,19)}</div>`).join("");
+  }
+  if (vis.success) render10Charts(vis.data, "ac");
+  if (recs.success) {
+    admRecBody.innerHTML = (recs.data.items||[]).slice(0, 12).map(r => `
+      <tr>
+        <td>#${r.id}</td><td>U${r.user_id}</td><td>${r.cohort_key}</td><td>${r.drug_name}</td>
+        <td>${r.recommended_dose} ${r.dose_unit}</td>
+        <td>${(r.adr_probability*100).toFixed(1)}%</td>
+        <td><span class="badge bg-${r.safety_status==='escalated'?'danger':'success'}">${r.safety_status}</span></td>
+      </tr>`).join("");
+  }
 });
 </script>
 {% endblock %}

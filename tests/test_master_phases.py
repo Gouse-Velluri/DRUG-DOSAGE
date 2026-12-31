@@ -119,3 +119,9 @@ def test_master_phases_end_to_end(client):
     assert client.put(f"/api/admin/feedback/{fb_id}", headers=a_hdr, json={
         "status": "reviewed", "admin_notes": "Verified"
     }).status_code == 200
+
+    # 6. Verify 10-chart visualization endpoints for both User and Admin
+    u_vis = client.get("/api/user/visualizations", headers=u_hdr)
+    a_vis = client.get("/api/admin/visualizations", headers=a_hdr)
+    assert u_vis.status_code == 200 and len(u_vis.get_json()["data"]) == 10
+    assert a_vis.status_code == 200 and len(a_vis.get_json()["data"]) == 10

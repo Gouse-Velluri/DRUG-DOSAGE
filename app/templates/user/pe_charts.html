@@ -3,13 +3,23 @@
 {% block sidebar %}{% include "user/_sidebar.html" %}{% endblock %}
 {% block page_title %}Pharmacoeconomic &amp; Prediction Error Charts{% endblock %}
 {% block content %}
-<div class="card shadow-sm p-3"><pre id="peOut" class="small mb-0">Loading...</pre></div>
+<div class="chart-grid">
+  <div class="panel chart-panel"><h6 class="fw-bold">Prediction Error Line</h6><canvas id="pe1" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">Error Distribution Histogram</h6><canvas id="pe2" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">Mean Error by Drug</h6><canvas id="pe3" height="170"></canvas></div>
+  <div class="panel chart-panel"><h6 class="fw-bold">ADR Risk Pie</h6><canvas id="pe4" height="170"></canvas></div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
 document.addEventListener("DOMContentLoaded", async () => {
   const r = await API.request("/user/pe-charts");
-  peOut.textContent = JSON.stringify(r.data, null, 2);
+  if (!r.success || !r.data.available) return;
+  const c = r.data.charts;
+  new Chart(pe1, { type: "line", data: { labels: c.pe_line.x, datasets: [{ label: c.pe_line.series[0].label, data: c.pe_line.series[0].data, borderColor: "#2563eb" }] } });
+  new Chart(pe2, { type: "bar", data: { labels: c.pe_histogram.labels, datasets: [{ label: "Count", data: c.pe_histogram.series[0].data, backgroundColor: "#0f766e" }] } });
+  new Chart(pe3, { type: "bar", data: { labels: c.pe_by_drug.labels, datasets: [{ label: "MAE (mg)", data: c.pe_by_drug.series[0].data, backgroundColor: "#7c3aed" }] } });
+  new Chart(pe4, { type: "pie", data: { labels: c.pie_adr.labels, datasets: [{ data: c.pie_adr.data, backgroundColor: ["#16a34a", "#dc2626"] }] } });
 });
 </script>
 {% endblock %}

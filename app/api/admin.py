@@ -18,7 +18,7 @@ from sqlalchemy import func
 from app.extensions import db
 from app.models import (
     User, Dataset, Cohort, Drug, TrainedModel, Recommendation,
-    AuditLog, LoginHistory, SystemSetting, EvidenceDocument, CalibrationRun,
+    AuditLog, LoginHistory, SystemSetting, EvidenceDocument, CalibrationRun, PatientFeedback,
 )
 from app.services import (
     preprocessing, digital_twin as twin, dosage_model, adr_model, disease_model,
@@ -61,6 +61,15 @@ def dashboard():
             for a in AuditLog.query.order_by(AuditLog.created_at.desc()).limit(8)
         ],
     })
+
+
+@bp.get("/visualizations")
+@role_required("admin")
+def admin_visualizations():
+    recs = Recommendation.query.order_by(Recommendation.created_at.asc()).all()
+    models = TrainedModel.query.filter_by(status="ready").all()
+    fbs = PatientFeedback.query.all()
+    return ok(pe_charts.build_10_chart_bundle(recs, models, fbs))
 
 
 @bp.get("/cohorts")
